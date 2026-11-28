@@ -6,11 +6,11 @@
 
 | Service | Database | Bảng sở hữu |
 |---|---|---|
-| User | user_db | users |
-| Menu | menu_db | products |
-| Table | table_db | tables |
-| Order | order_db | orders, order_items |
-| Billing | billing_db | invoices |
+| User | neondb (user-service) | users |
+| Menu | neondb (menu-service) | products |
+| Table | neondb (table-service) | tables |
+| Order | neondb (order-service) | orders, order_items |
+| Billing | neondb (billing-service) | invoices |
 
 ProductCategory chỉ DRINK, CAKE, SNACK; không có Category Entity/Repository hoặc CRUD danh mục. Không có bảng lưu tiến độ xử lý; đơn và invoice chính là dữ liệu dùng cho idempotency cơ bản.
 
@@ -27,7 +27,7 @@ Không Domain BaseEntity. BaseOrmEntity và AuditableOrmEntity chỉ là helper 
 
 ## 4. Neon và Migration
 
-Mỗi service có DATABASE_URL riêng, đúng Project/database, TLS bắt buộc. Có thể dùng endpoint runtime phù hợp và endpoint direct cho migration, cùng database sở hữu; secret không vào Git/log. TypeORM synchronize: false ở mọi môi trường; migration theo service, không chạy đồng thời nhiều tiến trình. DDL là tài liệu tham chiếu, tách đúng khối database khi sau này viết migration; chưa chạy trên Neon.
+Mỗi service có DATABASE_URL riêng cho runtime và DIRECT_DATABASE_URL riêng dùng endpoint direct cho migration trên cùng Project sở hữu, database mặc định neondb, TLS bắt buộc; secret không vào Git/log. TypeORM synchronize: false ở mọi môi trường; migration theo service, không chạy đồng thời nhiều tiến trình. DDL là tài liệu tham chiếu, tách đúng khối database khi sau này viết migration; chưa chạy trên Neon.
 
 ## 5. Cơ chế dữ liệu giữ lại
 

@@ -4,7 +4,7 @@ Thiết kế tham chiếu: **6 bảng**, 5 database riêng, 1 FK nội bộ. Kh�
 
 BaseOrmEntity/AuditableOrmEntity chỉ ở Infrastructure khi cần; không Domain BaseEntity. Không có bảng riêng cho abstract class.
 
-## User — user_db
+## User — neondb (user-service)
 
 Bảng: users.
 
@@ -23,7 +23,7 @@ CREATE TABLE users (
 COMMIT;
 ```
 
-## Menu — menu_db
+## Menu — neondb (menu-service)
 
 Bảng: products.
 
@@ -44,7 +44,7 @@ CREATE INDEX idx_products_category ON products(category);
 COMMIT;
 ```
 
-## Table — table_db
+## Table — neondb (table-service)
 
 Bảng: tables.
 
@@ -64,7 +64,7 @@ CREATE TABLE tables (
 COMMIT;
 ```
 
-## Order — order_db
+## Order — neondb (order-service)
 
 Bảng: orders, order_items.
 
@@ -100,7 +100,7 @@ CREATE TABLE order_items (
 COMMIT;
 ```
 
-## Billing — billing_db
+## Billing — neondb (billing-service)
 
 Bảng: invoices.
 
@@ -108,7 +108,6 @@ Bảng: invoices.
 BEGIN;
 CREATE TABLE invoices (
  id uuid PRIMARY KEY,
- checkout_id uuid NOT NULL UNIQUE,
  checkout_id uuid NOT NULL UNIQUE,
  order_id uuid NOT NULL UNIQUE,
  table_id uuid NOT NULL,
@@ -124,7 +123,7 @@ COMMIT;
 
 ## Quy trình ghi và idempotency
 
-`orders.id` là Order ID ổn định của create request. Kiểm tra tồn tại trước HTTP; replay cùng tableId/staffId trả Order hiện tại, kể cả terminal, không occupy lại. Không lưu payload vào bảng phụ. `orders.checkout_id` là khóa thanh toán và giữ lại sau PAID; `invoices.checkout_id` là định danh retry của invoice, UNIQUE trong billing_db. Hai cột này là tham chiếu logic, không FK xuyên database.
+`orders.id` là Order ID ổn định của create request. Kiểm tra tồn tại trước HTTP; replay cùng tableId/staffId trả Order hiện tại, kể cả terminal, không occupy lại. Không lưu payload vào bảng phụ. `orders.checkout_id` là khóa thanh toán và giữ lại sau PAID; `invoices.checkout_id` là định danh retry của invoice, UNIQUE trong neondb (billing-service). Hai cột này là tham chiếu logic, không FK xuyên database.
 
 `invoices.order_id` UNIQUE bảo vệ mỗi đơn có tối đa một invoice. Cùng checkoutId chỉ trả invoice sau khi so khớp orderId/staffId/paymentMethod/totalAmount; expectedOrderVersion cũ không được kiểm tra lại ở nhánh replay. Checkout khác cho cùng order không tạo invoice mới. Domain/Repository bảo vệ tính bất biến của invoice và kiểm tra JSONB items/tổng; CHECK chỉ xác nhận mảng không rỗng.
 

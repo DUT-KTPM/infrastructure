@@ -2,7 +2,7 @@
 
 5 Neon Projects, 6 bảng và 1 FK nội bộ. UUID tham chiếu xuyên service chỉ là ID logic, không phải FK hoặc truy cập SQL xuyên database. Mỗi service sở hữu đúng database của mình.
 
-## User — user_db
+## User — neondb (user-service)
 
 ```mermaid
 erDiagram
@@ -18,7 +18,7 @@ erDiagram
   }
 ```
 
-## Menu — menu_db
+## Menu — neondb (menu-service)
 
 ```mermaid
 erDiagram
@@ -35,7 +35,7 @@ erDiagram
   }
 ```
 
-## Table — table_db
+## Table — neondb (table-service)
 
 ```mermaid
 erDiagram
@@ -50,7 +50,7 @@ erDiagram
   }
 ```
 
-## Order — order_db
+## Order — neondb (order-service)
 
 ```mermaid
 erDiagram
@@ -76,13 +76,12 @@ erDiagram
   }
 ```
 
-## Billing — billing_db
+## Billing — neondb (billing-service)
 
 ```mermaid
 erDiagram
   INVOICES {
     uuid id PK
-    uuid checkout_id UK
     uuid checkout_id UK
     uuid order_id UK
     uuid table_id

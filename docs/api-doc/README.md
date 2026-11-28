@@ -26,3 +26,7 @@ Nguồn chính thức: DUT-KTPM/infrastructure, docs/api-doc/. Markdown mô tả
 Không bảo đảm tự động phục hồi hoặc nhất quán tuyệt đối khi partial failure, process crash hay delayed request. Không tự mở khóa theo timeout hoặc tự rollback invoice đã commit. Invoice đã ghi nhưng Order/Table chưa cập nhật có thể cần đối soát thủ công. Lỗi sau invoice commit phải chỉ rõ paymentRecorded=true và thông tin invoice; không yêu cầu thu tiền lần nữa. Không bổ sung bảng hoặc API phục hồi.
 
 Các quyết định trên đã được người dùng xác nhận; không còn mục chờ xác nhận logout/pagination hoặc lựa chọn cơ chế phục hồi. NFR và Business Rules tiếp tục áp dụng trong phạm vi MVP đã công bố.
+
+## Project Initialization
+
+Các API nghiệp vụ ở trên vẫn là thiết kế cho bước sau. Runtime hiện chỉ có [technical health endpoint](health_api.md), Swagger /docs và /docs-json trong năm backend. Hợp đồng nghiệp vụ không bị thay đổi; không đánh dấu endpoint nghiệp vụ là đã triển khai.

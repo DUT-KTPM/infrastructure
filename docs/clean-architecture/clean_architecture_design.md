@@ -145,7 +145,7 @@ flowchart LR
   D[Domain Order] <-->|Map| M[OrderMapper]
   M <-->|Map| E[OrderOrmEntity]
   R[TypeORM Repository / EntityManager] --> E
-  R -->|TLS| DB[(Neon order_db)]
+  R -->|TLS| DB[(Neon neondb / order-service)]
 ```
 
 Chọn tách Domain Entity/ORM Entity cho cả năm service, nhưng mapper đơn giản, không tạo mapping framework. Chi phí là thêm code và test ánh xạ; lợi ích là Domain không phụ thuộc schema/framework.
@@ -173,7 +173,7 @@ sequenceDiagram
   participant G as HttpMenuGateway
   participant M as Menu Service
   participant O as Order Aggregate
-  participant DB as order_db
+  participant DB as neondb (order-service)
   Staff->>C: Request + token
   C->>C: Validate input / authorization
   C->>U: execute(input)

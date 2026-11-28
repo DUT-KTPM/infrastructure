@@ -139,7 +139,7 @@ prepareCheckout(checkoutId: string, expectedVersion: number): void {
 
 ### markAsPaid
 
-Chỉ Billing gọi sau khi invoice commit. PAID cùng checkoutId là retry no-op; không đổi closedAt/version. Order không truy cập billing_db.
+Chỉ Billing gọi sau khi invoice commit. PAID cùng checkoutId là retry no-op; không đổi closedAt/version. Order không truy cập neondb (billing-service).
 
 ```ts
 markAsPaid(checkoutId: string): void {

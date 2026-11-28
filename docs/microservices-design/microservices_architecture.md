@@ -20,11 +20,11 @@ flowchart TD
     G --> O[Order Service :3004]
     G --> B[Billing Service :3005]
     subgraph NEON[Neon Cloud PostgreSQL - 5 Projects độc lập]
-      UD[(Project User: user_db)]
-      MD[(Project Menu: menu_db)]
-      TD[(Project Table: table_db)]
-      OD[(Project Order: order_db)]
-      BD[(Project Billing: billing_db)]
+      UD[(Project User: neondb / user-service)]
+      MD[(Project Menu: neondb / menu-service)]
+      TD[(Project Table: neondb / table-service)]
+      OD[(Project Order: neondb / order-service)]
+      BD[(Project Billing: neondb / billing-service)]
     end
     U -->|DATABASE_URL / TLS| UD
     M -->|DATABASE_URL / TLS| MD
@@ -53,13 +53,13 @@ Theo Database per Service [2], dữ liệu của service là riêng tư và serv
 
 | Service | Neon Project riêng | Database | Tài khoản ứng dụng riêng |
 |---|---|---|---|
-| User | Project User | user_db | user_app |
-| Menu | Project Menu | menu_db | menu_app |
-| Table | Project Table | table_db | table_app |
-| Order | Project Order | order_db | order_app |
-| Billing | Project Billing | billing_db | billing_app |
+| User | Project User | neondb | user_app |
+| Menu | Project Menu | neondb | menu_app |
+| Table | Project Table | neondb | table_app |
+| Order | Project Order | neondb | order_app |
+| Billing | Project Billing | neondb | billing_app |
 
-Tên project và role trong bảng là quy ước minh họa; tên database là quyết định kiến trúc. Mỗi service nhận biến môi trường `DATABASE_URL` riêng, trỏ đúng project/database của mình và kết nối qua TLS. Cùng tên biến trong các container không có nghĩa là cùng giá trị. Chỉ cấp thông tin xác thực của database sở hữu cho mỗi service; không dùng chung tài khoản đặc quyền.
+Tên project và role trong bảng là quy ước minh họa; database trong cả năm project đều tên `neondb`; nhãn service chỉ xác định project sở hữu. Mỗi service nhận biến môi trường `DATABASE_URL` riêng, trỏ đúng project/database của mình và kết nối qua TLS. Cùng tên biến trong các container không có nghĩa là cùng giá trị. Chỉ cấp thông tin xác thực của database sở hữu cho mỗi service; không dùng chung tài khoản đặc quyền.
 
 Không JOIN, FK vật lý hay SQL/ORM trực tiếp xuyên database; tham chiếu bằng ID nghiệp vụ và API. Mỗi service quản lý **TypeORM Migration** riêng, chỉ tác động database của mình. Đặt `synchronize: false`, không bật `synchronize: true` ở bất kỳ môi trường nào. Local transaction, version check, checkout lock, idempotency cơ bản và compensation an toàn vẫn tuân theo `data_consistency.md`; không có transaction SQL chung cho năm project.
 
@@ -72,11 +72,11 @@ PostgreSQL Docker chỉ là phương án dự phòng khi phát triển hoặc de
 ```mermaid
 flowchart LR
     O[Order Service] -->|REST API| M[Menu Service]
-    M -->|SQL / ORM qua TLS| DB[(Neon Project Menu: menu_db)]
-    O -->|SQL / ORM qua TLS| OD[(Neon Project Order: order_db)]
+    M -->|SQL / ORM qua TLS| DB[(Neon Project Menu: neondb / menu-service)]
+    O -->|SQL / ORM qua TLS| OD[(Neon Project Order: neondb / order-service)]
 ```
 
-Order không được truy cập menu_db trực tiếp; tương tự cho cả năm service. Nếu Order tự chạy `SELECT name, price FROM products`, việc Menu đổi tên cột price có thể làm Order lỗi. Nếu dùng API, Menu có thể đổi cách lưu trữ nhưng giữ hợp đồng tương thích. Billing cũng không được UPDATE order_db để chuyển PAID vì sẽ bỏ qua quy tắc nghiệp vụ và State Pattern của Order. Đây là Data Ownership, Data Encapsulation và Loose Coupling. REST không loại bỏ phụ thuộc lúc chạy: Menu lỗi có thể khiến việc thêm món thất bại.
+Order không được truy cập neondb (menu-service) trực tiếp; tương tự cho cả năm service. Nếu Order tự chạy `SELECT name, price FROM products`, việc Menu đổi tên cột price có thể làm Order lỗi. Nếu dùng API, Menu có thể đổi cách lưu trữ nhưng giữ hợp đồng tương thích. Billing cũng không được UPDATE neondb (order-service) để chuyển PAID vì sẽ bỏ qua quy tắc nghiệp vụ và State Pattern của Order. Đây là Data Ownership, Data Encapsulation và Loose Coupling. REST không loại bỏ phụ thuộc lúc chạy: Menu lỗi có thể khiến việc thêm món thất bại.
 
 Năm project tách biệt quyền sở hữu và cấu hình database nhưng không tự bảo đảm chịu lỗi độc lập. Hệ thống phụ thuộc Internet và dịch vụ Neon; xử lý timeout/lỗi một phần theo giới hạn MVP: không tự phục hồi sau crash, có thể cần đối soát thủ công.
 

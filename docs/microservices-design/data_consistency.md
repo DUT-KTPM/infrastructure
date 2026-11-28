@@ -32,7 +32,7 @@ sequenceDiagram
     participant F as Frontend
     participant B as Billing
     participant O as Order
-    participant D as billing_db
+    participant D as neondb (billing-service)
     participant T as Table
     F->>B: POST checkout + checkoutId + expected version/total
     B->>D: Find invoice by checkout_id

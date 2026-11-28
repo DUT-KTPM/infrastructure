@@ -6,7 +6,7 @@
 -- Run each section once on an empty target; no runtime or automatic crash recovery.
 -- TypeORM migration is the deployment mechanism, not this reference file.
 
--- ===== BEGIN user_db (csms-user) =====
+-- ===== BEGIN neondb (user-service) (csms-user) =====
 BEGIN;
 CREATE TABLE users (
  id uuid PRIMARY KEY,
@@ -19,9 +19,9 @@ CREATE TABLE users (
  updated_at timestamptz NOT NULL DEFAULT now()
 );
 COMMIT;
--- ===== END user_db =====
+-- ===== END neondb (user-service) =====
 
--- ===== BEGIN menu_db (csms-menu) =====
+-- ===== BEGIN neondb (menu-service) (csms-menu) =====
 BEGIN;
 CREATE TABLE products (
  id uuid PRIMARY KEY,
@@ -36,9 +36,9 @@ CREATE TABLE products (
 );
 CREATE INDEX idx_products_category ON products(category);
 COMMIT;
--- ===== END menu_db =====
+-- ===== END neondb (menu-service) =====
 
--- ===== BEGIN table_db (csms-table) =====
+-- ===== BEGIN neondb (table-service) (csms-table) =====
 BEGIN;
 CREATE TABLE tables (
  id uuid PRIMARY KEY,
@@ -52,9 +52,9 @@ CREATE TABLE tables (
  (status IN ('AVAILABLE','INACTIVE') AND current_order_id IS NULL))
 );
 COMMIT;
--- ===== END table_db =====
+-- ===== END neondb (table-service) =====
 
--- ===== BEGIN order_db (csms-order) =====
+-- ===== BEGIN neondb (order-service) (csms-order) =====
 BEGIN;
 CREATE TABLE orders (
  id uuid PRIMARY KEY,
@@ -84,13 +84,12 @@ CREATE TABLE order_items (
 );
 -- The unique index above already supports order_id prefix lookups.
 COMMIT;
--- ===== END order_db =====
+-- ===== END neondb (order-service) =====
 
--- ===== BEGIN billing_db (csms-billing) =====
+-- ===== BEGIN neondb (billing-service) (csms-billing) =====
 BEGIN;
 CREATE TABLE invoices (
  id uuid PRIMARY KEY,
- checkout_id uuid NOT NULL UNIQUE,
  checkout_id uuid NOT NULL UNIQUE,
  order_id uuid NOT NULL UNIQUE,
  table_id uuid NOT NULL,
@@ -102,4 +101,4 @@ CREATE TABLE invoices (
 );
 CREATE INDEX idx_invoices_paid_at ON invoices(paid_at);
 COMMIT;
--- ===== END billing_db =====
+-- ===== END neondb (billing-service) =====

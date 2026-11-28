@@ -108,7 +108,7 @@ Value Object bất biến: amount (số nguyên VND không âm, trong miền s�
 - Một bàn tối đa một đơn OPEN; phối hợp Table Service và ràng buộc dữ liệu.
 - Chỉ OPEN không bị khóa mới được chỉnh sửa/hủy; PAID và CANCELLED là trạng thái kết thúc.
 - Đơn rỗng có thể tồn tại nhưng không được thanh toán.
-- Menu Service cung cấp dữ liệu món qua API; không truy cập menu_db.
+- Menu Service cung cấp dữ liệu món qua API; không truy cập neondb (menu-service).
 - Không giải phóng bàn khi chưa xác định kết quả thanh toán hoặc tạo đơn; tuân theo thiết kế data_consistency.md.
 
 ## 6. Billing Service
@@ -123,7 +123,7 @@ Hành vi create() (khởi tạo từ snapshot hợp lệ), getTotal(). Invoice �
 
 Thuộc tính bất biến: productName, unitPrice (Money), quantity (số nguyên dương). Hành vi calculateSubtotal(). Không cần ID nghiệp vụ riêng vì không có nghiệp vụ chỉnh sửa từng dòng hóa đơn.
 
-Khi thanh toán, Billing lấy snapshot ổn định từ Order API, lưu cùng Invoice trong billing_db. Nhờ đó có thể xem chi tiết hóa đơn mà không phải gọi Order Service, kể cả khi Order Service ngừng hoạt động (giả định xác thực và Billing vẫn hoạt động). Đây là sao chép có chủ đích, không phải đồng sở hữu dữ liệu Order.
+Khi thanh toán, Billing lấy snapshot ổn định từ Order API, lưu cùng Invoice trong neondb (billing-service). Nhờ đó có thể xem chi tiết hóa đơn mà không phải gọi Order Service, kể cả khi Order Service ngừng hoạt động (giả định xác thực và Billing vẫn hoạt động). Đây là sao chép có chủ đích, không phải đồng sở hữu dữ liệu Order.
 
 Ví dụ: 2 cà phê sữa × 30.000 + 1 trà đào × 35.000 = 95.000 VND. Invoice lưu hai snapshot và tổng tiền. Thiết kế DB hiện tại lưu snapshot bằng JSONB trong invoices; xem docs/db-design/database_schema.md. ID kỹ thuật của dòng lưu trữ, nếu có, không biến Value Object thành Entity nghiệp vụ.
 

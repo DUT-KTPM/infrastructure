@@ -24,7 +24,7 @@ Hệ thống CSMS là website quản lý nội bộ giúp nhân viên ghi nhận
 - **Clean Architecture:** tách logic nghiệp vụ khỏi framework và hạ tầng trong từng service, tránh abstraction không cần thiết.
 - **State Pattern:** quản lý hành vi đơn hàng theo các trạng thái OPEN, PAID và CANCELLED tại Order Service.
 - **Docker Compose:** mặc định chạy Frontend, Nginx và 5 microservice (7 containers); PostgreSQL Docker chỉ dự phòng khi phát triển hoặc demo offline.
-- **Database per Service:** 5 Neon Cloud PostgreSQL Projects độc lập sở hữu lần lượt `user_db`, `menu_db`, `table_db`, `order_db`, `billing_db`; mỗi service dùng `DATABASE_URL` riêng qua TLS, TypeORM Migration và `synchronize: false`. Không commit Connection String hoặc thông tin xác thực lên Git.
+- **Database per Service:** 5 Neon Cloud PostgreSQL Projects độc lập sở hữu lần lượt `neondb` (Project user), `neondb` (Project menu), `neondb` (Project table), `neondb` (Project order), `neondb` (Project billing); mỗi service dùng `DATABASE_URL` riêng qua TLS, TypeORM Migration và `synchronize: false`. Không commit Connection String hoặc thông tin xác thực lên Git.
 
 Nhóm gồm 5 thành viên, thời gian phát triển 7 ngày. Phương án Neon và triển khai mặc định đã được thống nhất trong tài liệu kiến trúc; API Contract chính thức ở docs/api-doc/; thiết kế database tham chiếu ở docs/db-design/, chưa chạy migration. Các quy tắc nghiệp vụ không thay đổi khi chuyển hạ tầng database.
 

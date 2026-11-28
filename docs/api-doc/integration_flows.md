@@ -6,7 +6,7 @@
 sequenceDiagram
   participant F as Frontend
   participant O as Order
-  participant D as order_db
+  participant D as neondb (order-service)
   participant T as Table
   F->>O: POST /api/orders {orderId, tableId}
   O->>D: Find by stable orderId
@@ -30,7 +30,7 @@ sequenceDiagram
   participant F as Frontend
   participant O as Order
   participant M as Menu
-  participant D as order_db
+  participant D as neondb (order-service)
   F->>O: Add/update item + expectedVersion
   O->>D: Read Aggregate
   O->>M: Product hiện tại nếu thêm/tăng số lượng
@@ -48,7 +48,7 @@ Giảm/xóa không cần lấy giá mới. Tăng lượng khi giá đã đổi t
 sequenceDiagram
   participant F as Frontend
   participant O as Order
-  participant D as order_db
+  participant D as neondb (order-service)
   participant T as Table
   F->>O: POST cancel + expectedVersion
   O->>D: CAS CANCELLED trong local transaction
@@ -69,7 +69,7 @@ Nếu Order đã CANCELLED, retry không tăng version và có thể release l�
 sequenceDiagram
   participant F as Frontend
   participant B as Billing
-  participant D as billing_db
+  participant D as neondb (billing-service)
   participant O as Order
   participant T as Table
   F->>B: Preview

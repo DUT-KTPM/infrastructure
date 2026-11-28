@@ -73,4 +73,4 @@ Chuyển từ kỹ thuật viết code sang cách tổ chức cấu trúc tổng
 | **1. Code / Class** | 20 GoF Design Patterns | Làm sao để các class khởi tạo, kết nối và giao tiếp linh hoạt, dễ mở rộng? |
 | **2. Application** | MVC, Clean, Hexagonal Architecture | Làm sao chia tầng thư mục và bảo vệ logic nghiệp vụ khỏi sự thay đổi của DB/UI? |
 | **3. Data & Domain** | DDD, CQRS | Làm sao mô hình hóa nghiệp vụ phức tạp và tối ưu luồng đọc/ghi dữ liệu? |
-| **4. System / Infra** | Cloud-Native Architecture | Làm sao chia nhỏ, triển khai và vận hành hệ thống chịu tải cao trên môi trường cloud? |![alt text](image.png)
+| **4. System / Infra** | Cloud-Native Architecture | Làm sao chia nhỏ, triển khai và vận hành hệ thống chịu tải cao trên môi trường cloud? |

@@ -32,7 +32,7 @@ CSMS-workspace/                       # thư mục chứa các clone, không ph�
 └── frontend/                         # DUT-KTPM/frontend
 ```
 
-Cây trên mô tả cấu trúc cuối cùng; chỉ tài liệu được tổ chức trong lần cập nhật này. Mỗi repository ứng dụng sau này có `AGENTS.md`, `README.md`, package/lockfile, tests và cấu hình build riêng; không khởi tạo chúng ở bước tài liệu.
+Cây trên mô tả cấu trúc cuối cùng. Năm backend đã có AGENTS.md, README.md, package/lockfile, tests và cấu hình build riêng ở giai đoạn Project Initialization; frontend và các file hạ tầng dự kiến vẫn chưa tạo.
 
 - **infrastructure** sở hữu tài liệu chung, API Contract/OpenAPI chính thức tại `docs/api-doc/`, Nginx và Docker Compose. Chạy Compose từ infrastructure; build context dự kiến là `../user-service`, `../menu-service`, `../table-service`, `../order-service`, `../billing-service`, `../frontend`. Mọi clone phải sẵn sàng trước khi build; mỗi service vẫn build/deploy độc lập.
 - **5 service repositories** sở hữu Domain/Application/Infrastructure/Presentation, migration và database riêng. **frontend** sở hữu React UI, gọi Gateway; không nhận database secret.
@@ -96,7 +96,7 @@ service-name/
 │   │   └── filters/
 │   ├── app.module.ts           # Composition Root
 │   └── main.ts                 # Bootstrap
-├── test/
+├── test/                     # unit/, integration/, e2e/
 ├── Dockerfile
 ├── package.json
 └── tsconfig.json
@@ -185,7 +185,7 @@ Mỗi service giữ domain riêng. Money của Order và Billing không cần th
 | Implementation | tên công nghệ + trách nhiệm | PostgresOrderRepository, HttpMenuGateway |
 | HTTP DTO | hậu tố Dto | AddOrderItemDto |
 | Application input/output | Input/Output | AddOrderItemInput |
-| Database names | snake_case đã thống nhất | user_db, menu_db, table_db, order_db, billing_db |
+| Neon database | neondb trong từng Project độc lập | neondb; phân biệt bằng endpoint Project và quyền riêng |
 
 Dùng thuật ngữ trong [Ubiquitous Language](../strategic_ddd/ubiquitous_language.md). API URL, DTO và lỗi theo docs/api-doc/; schema tham chiếu theo docs/db-design/. Ví dụ code minh họa không thay thế hợp đồng chính thức.
 
@@ -224,3 +224,11 @@ Dùng thuật ngữ trong [Ubiquitous Language](../strategic_ddd/ubiquitous_lang
 - Robert C. Martin, The Clean Architecture: https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html
 - NestJS Custom Providers: https://docs.nestjs.com/fundamentals/custom-providers
 - Xem thêm [Clean Architecture Design](clean_architecture_design.md).
+
+## Project Initialization — 28/11/2026
+
+Repository GitHub là DUT-KTPM/infrastructure; thư mục clone local là infrastructure. Năm service được khởi tạo bộ khung NestJS riêng, có AGENTS.md và bản sao tài liệu tại docs/reference/; frontend, Gateway và Compose vẫn chưa khởi tạo. Các cây Domain/Use Case/ORM/State trong tài liệu là thiết kế cho bước sau, chưa phải code đã tồn tại.
+
+Mỗi Neon Project riêng sử dụng database mặc định neondb. DATABASE_URL dùng cho runtime; DIRECT_DATABASE_URL dùng endpoint direct cho migration tương lai trên cùng project. Không chứa secret trong ví dụ/Git. PostgreSQL offline vẫn cần database/role riêng theo service; tên database local có thể phân biệt vì chung server, không làm thay đổi quy ước neondb trên Neon.
+
+Health scaffold chạy với DATABASE_ENABLED=false, không cần DB. GET /health chỉ kiểm tra tiến trình HTTP; kiểm tra DB readiness trong mục triển khai đầy đủ là công việc sau. Chưa có schema/migration ứng dụng, nghiệp vụ, Gateway hoặc Compose được triển khai trong bước này.

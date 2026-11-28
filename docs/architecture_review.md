@@ -1,6 +1,6 @@
 # CSMS — Rà soát thiết kế MVP 7 ngày
 
-Ngày cập nhật: 28/11/2026. Đây là tài liệu thiết kế cho đồ án môn Kiến trúc phần mềm, tập trung Design Patterns, DDD, Clean Architecture và Microservices. Chỉ sửa tài liệu Markdown, OpenAPI YAML và SQL DDL tham chiếu; chưa triển khai ứng dụng hoặc chạy migration.
+Báo cáo lịch sử của bước tinh gọn thiết kế, ngày 28/11/2026. Trạng thái Project Initialization mới hơn được ghi tại README của repository và tài liệu triển khai. Đây là tài liệu thiết kế cho đồ án môn Kiến trúc phần mềm, tập trung Design Patterns, DDD, Clean Architecture và Microservices. Chỉ sửa tài liệu Markdown, OpenAPI YAML và SQL DDL tham chiếu; chưa triển khai ứng dụng hoặc chạy migration.
 
 ## Những mâu thuẫn đã giải quyết
 
@@ -77,13 +77,13 @@ Không bảo đảm tự động phục hồi hoặc nhất quán tuyệt đối
 - [docs/strategic_ddd/context_mapping.md](strategic_ddd/context_mapping.md)
 - [docs/use_cases/use_case_specifications.md](use_cases/use_case_specifications.md)
 
-Ngoài repository: [AGENTS.md cấp workspace](../../AGENTS.md) được bổ sung phạm vi MVP mới để tránh hướng dẫn mâu thuẫn. Không sửa source, cấu hình deployment hoặc tạo migration.
+Ngoài repository: AGENTS.md cấp workspace được bổ sung phạm vi MVP mới để tránh hướng dẫn mâu thuẫn. Không sửa source, cấu hình deployment hoặc tạo migration.
 
 ## Kiểm tra tài liệu
 
 - Năm OpenAPI parse được; 39 endpoint còn lại khớp tài liệu Markdown. Các tham chiếu schema có đích; không có response 202 hoặc API tiến độ. Đối chiếu 96 ví dụ YAML trong Markdown khớp chính xác schema/parameters của OpenAPI.
 - Ajv kiểm tra request schema; cả 6 PATCH từ chối {}; create bắt buộc orderId/tableId; checkout bắt buộc Idempotency-Key và trả Invoice.
 - Response doanh thu chấp nhận MAX_SAFE_INTEGER, từ chối số lớn hơn hoặc dạng chuỗi; contract có mã HTTP 500 REVENUE_OVERFLOW. Đây là kiểm tra schema, không phải đã chạy code tính doanh thu.
-- DDL đúng 6 bảng/1 FK, invoice unique checkout/order và partial unique OPEN/table còn nguyên. DDL trong Markdown khớp từng khối SQL; ERD khớp đầy đủ cột của cả sáu bảng.
+- Đối chiếu initialization phát hiện và đã xóa một khai báo checkout_id trùng trong invoices ở SQL/Markdown/ERD. DDL tham chiếu có 6 bảng/1 FK, invoice unique checkout/order và partial unique OPEN/table còn nguyên. DDL trong Markdown khớp từng khối SQL; ERD khớp đầy đủ cột của cả sáu bảng.
 - Các dòng Business Rules cốt lõi không thay đổi; kiểm tra liên kết Markdown nội bộ, code fences và các định nghĩa đã bỏ.
 - Chưa chạy PostgreSQL/Neon/backend hoặc render sơ đồ Mermaid/PlantUML; không tuyên bố API/migration runtime đã kiểm thử.

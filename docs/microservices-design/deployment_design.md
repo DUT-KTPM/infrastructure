@@ -25,11 +25,11 @@ flowchart TD
       G --> B
     end
     subgraph NEON[Neon Cloud PostgreSQL - ngoài Docker Compose]
-      UD[(Project User: user_db)]
-      MD[(Project Menu: menu_db)]
-      TD[(Project Table: table_db)]
-      OD[(Project Order: order_db)]
-      BD[(Project Billing: billing_db)]
+      UD[(Project User: neondb / user-service)]
+      MD[(Project Menu: neondb / menu-service)]
+      TD[(Project Table: neondb / table-service)]
+      OD[(Project Order: neondb / order-service)]
+      BD[(Project Billing: neondb / billing-service)]
     end
     U -->|DATABASE_URL / TLS| UD
     M -->|DATABASE_URL / TLS| MD
@@ -47,7 +47,7 @@ Gateway phục vụ điểm vào duy nhất cho giao diện và API. Các servic
 | Public port | 8080 |
 | Internal network | csms-network |
 | Backend ports | 3001–3005 |
-| PostgreSQL | 5 Neon Projects độc lập: user_db, menu_db, table_db, order_db, billing_db |
+| PostgreSQL | 5 Neon Projects độc lập: neondb (user-service), neondb (menu-service), neondb (table-service), neondb (order-service), neondb (billing-service) |
 | Persistent storage | Neon quản lý dữ liệu; Compose mặc định không tạo DB volume |
 | Environment | DATABASE_URL riêng từng service; .env không commit, .env.example chỉ chứa placeholder |
 | Transport | TLS bắt buộc cho mọi kết nối Neon |
@@ -67,7 +67,7 @@ Compose cung cấp DNS theo tên service và có thể chờ dependency trong Co
 
 ### 2.2. Migration theo service
 
-Mỗi service sở hữu TypeORM Migration và cấu hình DataSource riêng, đọc `DATABASE_URL` của chính service. Luôn đặt `synchronize: false`; không bật `synchronize: true`, kể cả khi phát triển/offline [5]. Không dùng script init chung để quản lý schema của cả năm service.
+Mỗi service sở hữu TypeORM Migration và cấu hình DataSource riêng, đọc `DIRECT_DATABASE_URL` (endpoint direct cùng Neon Project/neondb) của chính service. Luôn đặt `synchronize: false`; không bật `synchronize: true`, kể cả khi phát triển/offline [5]. Không dùng script init chung để quản lý schema của cả năm service.
 
 Trình tự dự kiến: chuẩn bị project/database và quyền riêng → cấp secret, kiểm tra TLS → chạy migration đã được duyệt trên từng database → khởi chạy backend với schema tương thích. Chỉ một tiến trình được giao chạy migration cho mỗi database tại một thời điểm; xử lý migration lỗi trước khi service sẵn sàng. Lệnh cụ thể được xác định khi có package scripts/DataSource thực tế. Tài liệu này không tạo migration hoặc thiết kế schema.
 
@@ -191,3 +191,11 @@ MVP chỉ 6 bảng, không có tiến độ thực thi hoặc tác vụ nền t�
 4. Neon, [Connect from any application](https://github.com/neondatabase/website/blob/main/content/docs/connect/connect-from-any-app.md).
 5. TypeORM, [Migration setup](https://typeorm.io/docs/migrations/setup/).
 6. Docker Official Image, [Postgres initialization scripts](https://hub.docker.com/_/postgres).
+
+## Project Initialization — 28/11/2026
+
+Repository GitHub là DUT-KTPM/infrastructure; thư mục clone local là infrastructure. Năm service được khởi tạo bộ khung NestJS riêng, có AGENTS.md và bản sao tài liệu tại docs/reference/; frontend, Gateway và Compose vẫn chưa khởi tạo. Các cây Domain/Use Case/ORM/State trong tài liệu là thiết kế cho bước sau, chưa phải code đã tồn tại.
+
+Mỗi Neon Project riêng sử dụng database mặc định neondb. DATABASE_URL dùng cho runtime; DIRECT_DATABASE_URL dùng endpoint direct cho migration tương lai trên cùng project. Không chứa secret trong ví dụ/Git. PostgreSQL offline vẫn cần database/role riêng theo service; tên database local có thể phân biệt vì chung server, không làm thay đổi quy ước neondb trên Neon.
+
+Health scaffold chạy với DATABASE_ENABLED=false, không cần DB. GET /health chỉ kiểm tra tiến trình HTTP; kiểm tra DB readiness trong mục triển khai đầy đủ là công việc sau. Chưa có schema/migration ứng dụng, nghiệp vụ, Gateway hoặc Compose được triển khai trong bước này.
