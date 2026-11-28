@@ -1,0 +1,867 @@
+openapi: 3.0.3
+info:
+  title: CSMS User Service API
+  version: 1.0.0
+servers:
+- url: http://localhost:8080
+  description: Public gateway only
+- &id004
+  url: http://user-service:3001
+  description: Internal Docker network
+paths:
+  /api/auth/login:
+    post:
+      operationId: post_api_auth_login
+      summary: Đăng nhập; chuẩn hóa username; không trả passwordHash.
+      security: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      accessToken:
+                        type: string
+                      tokenType:
+                        type: string
+                        enum:
+                        - Bearer
+                      expiresIn:
+                        type: integer
+                        minimum: 1
+                        maximum: 2147483647
+                      user:
+                        type: object
+                        properties:
+                          id: &id002
+                            type: string
+                            format: uuid
+                          username: &id005
+                            type: string
+                            maxLength: 50
+                          fullName: &id006
+                            type: string
+                            maxLength: 100
+                          role: &id001
+                            type: string
+                            enum:
+                            - MANAGER
+                            - STAFF
+                        required:
+                        - id
+                        - username
+                        - fullName
+                        - role
+                        additionalProperties: false
+                    required:
+                    - accessToken
+                    - tokenType
+                    - expiresIn
+                    - user
+                    additionalProperties: false
+                required:
+                - data
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: INVALID_CREDENTIALS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - PUBLIC
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                password:
+                  type: string
+                  minLength: 1
+                  format: password
+              required:
+              - username
+              - password
+              additionalProperties: false
+  /api/auth/logout:
+    post:
+      operationId: post_api_auth_logout
+      summary: 'Logout phía client: xóa token; endpoint 204 không thu hồi token đã
+        cấp.'
+      security:
+      - bearerAuth: []
+      responses:
+        '204':
+          description: No content
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED, FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - MANAGER
+      - STAFF
+  /api/users:
+    get:
+      operationId: get_api_users
+      summary: Danh sách tài khoản, không chứa passwordHash.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/User'
+                  meta:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                        minimum: 1
+                        maximum: 2147483647
+                      limit:
+                        type: integer
+                        minimum: 1
+                        maximum: 100
+                      total:
+                        type: integer
+                        minimum: 0
+                        maximum: 9007199254740991
+                    required:
+                    - page
+                    - limit
+                    - total
+                    additionalProperties: false
+                required:
+                - data
+                - meta
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED, FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - MANAGER
+      parameters:
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+          default: 1
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+    post:
+      operationId: post_api_users
+      summary: Tạo tài khoản ACTIVE; hash mật khẩu bằng bcrypt.
+      security:
+      - bearerAuth: []
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+                required:
+                - data
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED, FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: USERNAME_ALREADY_EXISTS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - MANAGER
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                password:
+                  type: string
+                  minLength: 8
+                  format: password
+                fullName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                role: *id001
+              required:
+              - username
+              - password
+              - fullName
+              - role
+              additionalProperties: false
+  /api/users/{id}:
+    patch:
+      operationId: patch_api_users_id
+      summary: Sửa họ tên, vai trò, username nếu cung cấp; body không rỗng.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+                required:
+                - data
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED, FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: USERNAME_ALREADY_EXISTS
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                fullName:
+                  type: string
+                  minLength: 1
+                  maxLength: 100
+                role: *id001
+                username:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+              additionalProperties: false
+  /api/users/{id}/status:
+    patch:
+      operationId: patch_api_users_id_status
+      summary: Khóa/mở khóa tài khoản.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/User'
+                required:
+                - data
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: ACCOUNT_LOCKED, FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-roles:
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                status: &id003
+                  type: string
+                  enum:
+                  - ACTIVE
+                  - LOCKED
+              required:
+              - status
+              additionalProperties: false
+  /internal/users/{id}/auth-status:
+    get:
+      operationId: get_internal_users_id_auth_status
+      summary: Trả role/status hiện tại; không gọi auth-status đệ quy.
+      security:
+      - serviceName: []
+        serviceToken: []
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      id: *id002
+                      role: *id001
+                      status: *id003
+                    required:
+                    - id
+                    - role
+                    - status
+                    additionalProperties: false
+                required:
+                - data
+                additionalProperties: false
+        '400':
+          description: VALIDATION_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: UNAUTHORIZED
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: USER_NOT_FOUND
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '500':
+          description: INTERNAL_SERVER_ERROR
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+      x-allowed-callers:
+      - menu
+      - table
+      - order
+      - billing
+      servers:
+      - *id004
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema: *id002
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            details:
+              type: object
+              nullable: true
+              additionalProperties: true
+          required:
+          - code
+          - message
+          - details
+          additionalProperties: false
+      required:
+      - error
+      additionalProperties: false
+    User:
+      type: object
+      properties:
+        id: *id002
+        username: *id005
+        fullName: *id006
+        role: *id001
+        status: *id003
+        createdAt: &id007
+          type: string
+          format: date-time
+        updatedAt: *id007
+      required:
+      - id
+      - username
+      - fullName
+      - role
+      - status
+      - createdAt
+      - updatedAt
+      additionalProperties: false
+    Product:
+      type: object
+      properties:
+        id: *id002
+        name:
+          type: string
+          maxLength: 150
+        description:
+          type: string
+          nullable: true
+        sellingPrice: &id008
+          type: integer
+          minimum: 1
+          maximum: 9007199254740991
+        category:
+          type: string
+          enum:
+          - DRINK
+          - CAKE
+          - SNACK
+        imageUrl:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - UNAVAILABLE
+        createdAt: *id007
+        updatedAt: *id007
+      required:
+      - id
+      - name
+      - description
+      - sellingPrice
+      - category
+      - imageUrl
+      - status
+      - createdAt
+      - updatedAt
+      additionalProperties: false
+    Table:
+      type: object
+      properties:
+        id: *id002
+        name:
+          type: string
+          maxLength: 50
+        capacity:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - OCCUPIED
+          - INACTIVE
+        currentOrderId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt: *id007
+        updatedAt: *id007
+      required:
+      - id
+      - name
+      - capacity
+      - status
+      - currentOrderId
+      - createdAt
+      - updatedAt
+      additionalProperties: false
+    Order:
+      type: object
+      properties:
+        id: *id002
+        tableId: *id002
+        staffId: *id002
+        status:
+          type: string
+          enum:
+          - OPEN
+          - PAID
+          - CANCELLED
+        version:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        isCheckingOut:
+          type: boolean
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: *id002
+              productId: *id002
+              productName:
+                type: string
+              unitPrice: *id008
+              quantity:
+                type: integer
+                minimum: 1
+                maximum: 2147483647
+              subtotal: *id008
+            required:
+            - id
+            - productId
+            - productName
+            - unitPrice
+            - quantity
+            - subtotal
+            additionalProperties: false
+        totalAmount:
+          type: integer
+          minimum: 0
+          maximum: 9007199254740991
+        createdAt: *id007
+        updatedAt: *id007
+        closedAt:
+          type: string
+          format: date-time
+          nullable: true
+      required:
+      - id
+      - tableId
+      - staffId
+      - status
+      - version
+      - isCheckingOut
+      - items
+      - totalAmount
+      - createdAt
+      - updatedAt
+      - closedAt
+      additionalProperties: false
+    Invoice:
+      type: object
+      properties: &id009
+        id: *id002
+        orderId: *id002
+        tableId: *id002
+        staffId: *id002
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              productName: &id011
+                type: string
+              unitPrice: *id008
+              quantity: &id012
+                type: integer
+                minimum: 1
+                maximum: 2147483647
+            required:
+            - productName
+            - unitPrice
+            - quantity
+            additionalProperties: false
+        totalAmount: *id008
+        paymentMethod:
+          type: string
+          enum:
+          - CASH
+          - BANK_TRANSFER
+        paidAt: *id007
+      required: &id010
+      - id
+      - orderId
+      - tableId
+      - staffId
+      - items
+      - totalAmount
+      - paymentMethod
+      - paidAt
+      additionalProperties: false
+    Checkout:
+      type: object
+      properties:
+        checkoutId: *id002
+        progress:
+          type: string
+          enum:
+          - PENDING
+          - ORDER_LOCKED
+          - INVOICE_CREATED
+          - ORDER_PAID
+          - TABLE_RELEASED
+          - COMPLETED
+          - ABORTED
+        invoice:
+          type: object
+          properties: *id009
+          required: *id010
+          additionalProperties: false
+          nullable: true
+      required:
+      - checkoutId
+      - progress
+      - invoice
+      additionalProperties: false
+    Preview:
+      type: object
+      properties:
+        orderId: *id002
+        orderVersion:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              productName: *id011
+              unitPrice: *id008
+              quantity: *id012
+              subtotal: *id008
+            required:
+            - productName
+            - unitPrice
+            - quantity
+            - subtotal
+            additionalProperties: false
+        totalAmount: *id008
+      required:
+      - orderId
+      - orderVersion
+      - items
+      - totalAmount
+      additionalProperties: false
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    serviceName:
+      type: apiKey
+      in: header
+      name: X-Service-Name
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-Service-Token
