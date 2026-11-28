@@ -119,8 +119,12 @@ All API changes start in infrastructure/docs/api-doc/: update Markdown, OpenAPI 
 - Database per Service: https://microservices.io/patterns/data/database-per-service.html
 - Detailed rationale and references are in the design documents above.
 
-## Current phase — Project Initialization (28/11/2026)
+## Project Initialization (28/11/2026)
 
-The user has authorized technical NestJS scaffolding in the five sibling service repositories. Earlier documentation-only restrictions describe the preceding phase. Do not implement business logic, Domain Entities/States, repositories, database schema or actual migrations yet. Do not configure the shared Gateway/Compose or initialize frontend. Do not commit or push until review.
+The user has authorized technical NestJS scaffolding in the five sibling service repositories. Earlier documentation-only restrictions describe the preceding phase. Do not implement business logic, Domain Entities/States, repositories, database schema or actual migrations yet. The subsequent Gateway phase below permits Nginx configuration; Compose and frontend initialization remain out of scope. Do not commit or push until review.
 
 The GitHub repository and local clone are named infrastructure. Services use ../infrastructure/docs as the canonical readable source. Five independent Neon Projects each use the default database neondb; identical database names do not mean shared databases. DATABASE_URL is the runtime URL; DIRECT_DATABASE_URL is the direct endpoint for future migrations on that same owned project. Both are secrets. DB connections are disabled by default for standalone health scaffolding. GET /health is process liveness, not database readiness.
+
+## Current phase — Nginx Gateway setup (28/11/2026)
+
+The user has authorized Nginx Gateway configuration and verification in infrastructure/gateway. Follow the existing public API routing contract; do not expose internal APIs or backend technical endpoints. Do not create overall Compose, initialize frontend, implement business logic or run schema/migrations in this phase. Do not automatically commit or push these new changes.

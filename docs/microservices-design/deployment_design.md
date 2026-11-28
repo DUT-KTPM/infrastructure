@@ -1,5 +1,9 @@
 # CSMS — Deployment Design
 
+## Tiến độ hiện tại — Nginx Gateway (28/11/2026)
+
+Đã tạo [gateway/nginx.conf](../../gateway/nginx.conf) và [hướng dẫn chạy riêng](../../gateway/README.md) sau giai đoạn Project Initialization. Cấu hình route sáu nhóm public API theo contract tới năm backend qua Docker DNS; các đường dẫn khác trả 404, bao gồm internal API, Swagger và health backend. Nginx không tự retry upstream hoặc xử lý nghiệp vụ/xác thực thay backend. Frontend và Compose chưa được khởi tạo; kiến trúc cuối cùng bên dưới vẫn là mục tiêu tích hợp, chưa phải toàn bộ stack đang chạy.
+
 ## 1. Phương án triển khai
 
 Docker Compose quản lý ứng dụng local/demo trên một máy, mặc định **7 containers**: Frontend, Nginx và 5 microservice. Database sử dụng **5 Neon Cloud PostgreSQL Projects độc lập**, nằm ngoài Compose. Mỗi microservice có Dockerfile riêng, build/deploy độc lập. Không yêu cầu Kubernetes, service registry, máy chủ ứng dụng cloud hoặc autoscaling. Chế độ mặc định cần Internet để kết nối Neon.
