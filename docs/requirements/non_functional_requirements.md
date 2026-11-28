@@ -8,7 +8,7 @@ Phạm vi hiện tại giữ lại Security, Maintainability, Deployability, Rel
 |---|---|
 | NFR-SEC01 | Người dùng phải được xác thực trước khi truy cập các chức năng được bảo vệ. |
 | NFR-SEC02 | Hệ thống kiểm tra quyền Manager/Staff ở backend, không chỉ trên giao diện. |
-| NFR-SEC03 | Mật khẩu được lưu dưới dạng hash an toàn. |
+| NFR-SEC03 | Mật khẩu tối thiểu 8 ký tự khi tạo tài khoản, được lưu dưới dạng hash an toàn. |
 | NFR-SEC04 | Không lưu mật khẩu hoặc secret trực tiếp trong mã nguồn. |
 
 ## 2. Maintainability — Khả năng bảo trì
@@ -35,8 +35,14 @@ Phạm vi hiện tại giữ lại Security, Maintainability, Deployability, Rel
 |---|---|
 | NFR-R01 | Không tạo trùng đơn OPEN trên cùng một bàn, kể cả khi nhiều nhân viên tạo đơn đồng thời. |
 | NFR-R02 | Không tạo trùng hóa đơn khi nhân viên gửi yêu cầu thanh toán nhiều lần. |
-| NFR-R03 | Khi service liên quan gặp lỗi, hệ thống trả về thông báo phù hợp. |
-| NFR-R04 | Có khả năng thử lại hoặc đối soát khi thanh toán đã thành công nhưng cập nhật đơn hàng hoặc bàn chưa thành công. |
+| NFR-R03 | Khi service liên quan lỗi, trả thông báo phù hợp; nếu invoice đã commit phải báo đã ghi nhận thanh toán và không yêu cầu thu tiền lần nữa. |
+| NFR-R04 | Hỗ trợ retry idempotent cơ bản; partial failure, process crash hoặc delayed request có thể cần đối soát thủ công. Không đảm bảo tự động phục hồi hoặc nhất quán tuyệt đối giữa service. |
+
+### Giới hạn MVP đã chốt
+
+Không có lưu tiến độ xử lý hoặc tự tiếp tục sau restart. DB persistence qua restart chỉ bảo toàn dữ liệu đã commit, không bảo đảm hoàn tất các bước HTTP đang dở. Local transaction, Optimistic Locking, checkout lock, partial unique OPEN/table, UNIQUE invoice theo order_id/checkout_id và atomic occupy/release vẫn bắt buộc. Sau invoice commit không tự rollback hoặc thu tiền lại; compensation chỉ khi xác định chắc chắn an toàn.
+
+Client-side logout; JWT RS256 30 phút; pagination page=1/limit=20/max=100. Doanh thu JSON integer: kiểm tra overflow trước JavaScript Number conversion, trả 500 REVENUE_OVERFLOW khi vượt giới hạn.
 
 ## 5. Usability — Khả năng sử dụng
 

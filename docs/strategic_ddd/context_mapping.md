@@ -66,9 +66,9 @@ Order kiểm tra trạng thái OPEN, chuyển CANCELLED và yêu cầu Table gi�
 
 ### UC-B02 — Thanh toán
 
-Billing lấy thông tin đơn từ Order, kiểm tra đơn OPEN và có món, ghi nhận thanh toán thủ công, tạo hóa đơn duy nhất, yêu cầu Order chuyển PAID và Table giải phóng bàn. Nếu đã tạo hóa đơn nhưng chưa cập nhật được đơn hoặc bàn, phải cho phép thử lại hoặc đối soát mà không tạo trùng hóa đơn.
+Billing lấy thông tin đơn từ Order, kiểm tra đơn OPEN và có món, ghi nhận thanh toán thủ công, tạo hóa đơn duy nhất, yêu cầu Order chuyển PAID và Table giải phóng bàn. Nếu đã tạo hóa đơn nhưng chưa cập nhật được đơn hoặc bàn, retry cùng checkoutId chỉ trả invoice đã lưu; có thể cần đối soát thủ công, không thu tiền lại hoặc tự rollback thanh toán.
 
-Các mô tả trên là kết quả nghiệp vụ mong muốn, không phải sequence diagram hoặc thuật toán giao dịch phân tán đã chốt. Cơ chế chống cập nhật đồng thời, retry, idempotency và lỗi một phần tuân theo Data Consistency; chi tiết wire contract theo docs/api-doc/.
+Các mô tả trên là kết quả nghiệp vụ mong muốn, không phải sequence diagram hoặc thuật toán giao dịch phân tán đã chốt. Cơ chế cập nhật đồng thời, idempotency cơ bản và compensation an toàn tuân theo Data Consistency; không có tự phục hồi sau crash, partial failure/delayed request có thể cần đối soát thủ công; chi tiết wire contract theo docs/api-doc/.
 
 ## 6. Nguyên tắc tích hợp
 

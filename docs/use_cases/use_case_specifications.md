@@ -79,7 +79,7 @@ Mọi use case được bảo vệ yêu cầu người dùng đã đăng nhập,
 
 1. Staff truy cập danh sách bàn.
 2. Hệ thống hiển thị trạng thái từng bàn.
-3. Staff chọn bàn AVAILABLE và yêu cầu tạo đơn.
+3. Staff chọn bàn AVAILABLE; client sinh orderId UUID ổn định và giữ nguyên khi gửi lại yêu cầu tạo đơn.
 4. Hệ thống kiểm tra bàn và bảo đảm không có đơn OPEN khác.
 5. Tạo đơn OPEN và cập nhật bàn OCCUPIED.
 6. Hiển thị chi tiết đơn; Staff có thể thêm món.
@@ -92,7 +92,7 @@ Mọi use case được bảo vệ yêu cầu người dùng đã đăng nhập,
 
 - Bàn OCCUPIED hoặc INACTIVE: từ chối tạo đơn mới.
 - Hai Staff cùng tạo đơn: chỉ một yêu cầu được chấp nhận.
-- Lỗi service: thông báo thất bại hoặc đang xử lý, không phát sinh hai đơn OPEN.
+- Lỗi service: thông báo thất bại hoặc cần đối soát thủ công, không phát sinh hai đơn OPEN.
 
 ### UC-O02 — Chỉnh sửa danh sách món
 
@@ -160,10 +160,10 @@ Ví dụ: ba cà phê sữa giá 30.000 đồng, gọi thêm hai trà đào giá
 
 **Exception Flow**
 
-- Đơn PAID hoặc CANCELLED: từ chối hủy.
-- Cập nhật bàn thất bại sau khi hủy: thông báo lỗi và cho phép hoàn tất giải phóng bàn.
+- Đơn PAID: từ chối hủy. Đơn đã CANCELLED: request lặp trả đơn hiện tại, không thực hiện hành vi hủy mới và không tăng version; có thể release lại đúng owner.
+- Cập nhật bàn thất bại sau khi hủy: Order vẫn CANCELLED, thông báo lỗi và có thể cần đối soát thủ công; không tự tiếp tục sau crash.
 
-Đơn CANCELLED vẫn được lưu để tra cứu lịch sử.
+Đơn CANCELLED vẫn được lưu để tra cứu lịch sử. Idempotent replay được Application xử lý trước khi gọi Domain cancel(); không thay đổi quy tắc trạng thái kết thúc.
 
 ### UC-B02 — Thanh toán đơn hàng
 
@@ -184,11 +184,11 @@ Ví dụ: ba cà phê sữa giá 30.000 đồng, gọi thêm hai trà đào giá
 3. Staff chọn phương thức thanh toán.
 4. Staff nhận tiền mặt hoặc kiểm tra chuyển khoản.
 5. Staff xác nhận đã nhận thanh toán.
-6. Hệ thống kiểm tra lại trạng thái đơn và tính hợp lệ của thông tin thanh toán.
+6. Hệ thống kiểm tra idempotency bằng checkoutId; nếu invoice đã tồn tại và dữ liệu khớp thì trả lại invoice, không thực hiện thanh toán mới. Với yêu cầu mới, khóa đơn, kiểm tra snapshot/version/tổng tiền và thông tin thanh toán.
 7. Ghi nhận thanh toán và tạo hóa đơn nội bộ.
 8. Cập nhật đơn thành PAID.
 9. Cập nhật bàn thành AVAILABLE.
-10. Hiển thị kết quả thanh toán.
+10. Hiển thị kết quả thanh toán. Nếu có partial failure/process crash/delayed request, có thể cần đối soát thủ công; hệ thống không tự phục hồi sau restart.
 
 **Alternative Flow**
 
@@ -203,7 +203,7 @@ Ví dụ: ba cà phê sữa giá 30.000 đồng, gọi thêm hai trà đào giá
 - E3: Đơn đã thanh toán: không tạo hóa đơn mới.
 - E4: Xác nhận nhiều lần: không ghi nhận trùng.
 - E5: Nội dung đơn thay đổi trước khi xác nhận: hiển thị lại tổng tiền để Staff kiểm tra.
-- E6: Hóa đơn đã tạo nhưng cập nhật đơn hoặc bàn thất bại: thử lại hoặc đối soát mà không tạo trùng hóa đơn.
+- E6: Hóa đơn đã tạo nhưng cập nhật đơn hoặc bàn thất bại: báo đã ghi nhận thanh toán và cần đối soát thủ công; không thu tiền lần hai hoặc tự rollback. Retry cùng checkoutId chỉ trả invoice hiện có.
 
 Thanh toán thủ công, không tích hợp ngân hàng. Cần xử lý nhất quán giữa Billing, Order và Table; không được giả định một transaction database xuyên ba service.
 
@@ -239,7 +239,7 @@ Thanh toán thủ công, không tích hợp ngân hàng. Cần xử lý nhất q
 
 | ID | Actor | Luồng chính | Ngoại lệ / tình huống khác |
 |---|---|---|---|
-| UC-U02 — Đăng xuất | Manager, Staff | Chọn đăng xuất → kết thúc phiên truy cập | Phiên đã hết hạn |
+| UC-U02 — Đăng xuất | Manager, Staff | Chọn đăng xuất → xóa token ở client, không thu hồi JWT đã cấp trước expiry | Phiên đã hết hạn |
 | UC-U03 — Xem danh sách nhân viên | Manager | Truy cập danh sách nhân viên → hiển thị dữ liệu | Không có quyền |
 | UC-U04 — Tạo tài khoản nhân viên | Manager | Nhập thông tin → kiểm tra → tạo tài khoản | Trùng tên đăng nhập |
 | UC-U05 — Cập nhật thông tin và vai trò nhân viên | Manager | Chọn nhân viên → sửa thông tin hoặc vai trò → lưu | Dữ liệu không hợp lệ |

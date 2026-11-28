@@ -89,7 +89,7 @@ Entity `Table`: id, name, capacity, status, currentOrderId (nullable), createdAt
 | markAsPaid() | Xác nhận giao dịch đúng checkoutId, chuyển PAID; retry không tạo hiệu ứng mới |
 | cancel() | Chuyển CANCELLED nếu OPEN và không bị khóa |
 
-State Pattern: OrderState, OpenState, PaidState, CancelledState. Chi tiết triển khai ở giai đoạn State Pattern Design. Không bổ sung trạng thái pha chế/phục vụ. Khóa checkout là thông tin kỹ thuật, không phải trạng thái nghiệp vụ thứ tư.
+State Pattern: OrderState, OpenState, PaidState, CancelledState; xem docs/state-pattern-design/. Không bổ sung trạng thái pha chế/phục vụ. Khóa checkout là thông tin kỹ thuật, không phải trạng thái nghiệp vụ thứ tư.
 
 ### 5.2. OrderItem
 
@@ -115,7 +115,7 @@ Value Object bất biến: amount (số nguyên VND không âm, trong miền s�
 
 ### 6.1. Invoice
 
-Entity `Invoice` (Aggregate Root): id, orderId, tableId, staffId (người xác nhận thanh toán), items (InvoiceItemSnapshot[]), totalAmount (Money), paymentMethod, paidAt.
+Entity `Invoice` (Aggregate Root): id, checkoutId (định danh retry thanh toán), orderId, tableId, staffId (người xác nhận thanh toán), items (InvoiceItemSnapshot[]), totalAmount (Money), paymentMethod, paidAt.
 
 Hành vi create() (khởi tạo từ snapshot hợp lệ), getTotal(). Invoice đã ghi nhận không có hành vi sửa hoặc xóa. `PaymentMethod`: CASH, BANK_TRANSFER; xác nhận thủ công.
 
@@ -129,11 +129,13 @@ Ví dụ: 2 cà phê sữa × 30.000 + 1 trà đào × 35.000 = 95.000 VND. Invo
 
 Money của Billing độc lập với Money của Order; không cần thư viện Domain dùng chung.
 
-### 6.3. CheckoutProcess (Application)
+### 6.3. Điều phối thanh toán và idempotency cơ bản
 
-Đối tượng theo dõi kỹ thuật: id (checkoutId), orderId, invoiceId (nullable), progress, lastError (nullable), updatedAt. Lưu tiến độ bền vững để retry đúng bước; không sửa Invoice để theo dõi tiến độ. Giao diện lưu tiến độ thuộc Application, implementation/mapping thuộc Infrastructure; xem Clean Architecture, Database Design và docs/api-doc/.
+Checkout là Application Use Case gọi REST đồng bộ, không thêm một đối tượng/bảng lưu tiến độ. `IInvoiceRepository`: findById, findByOrderId, findByCheckoutId, findByDate, save. UNIQUE(order_id) ngăn hai invoice/order; UNIQUE(checkout_id) nhận diện retry. Nhánh replay so orderId/staffId/paymentMethod/totalAmount rồi trả invoice, không kiểm tra lại version preview cũ và không thực hiện tiếp mark-paid/release.
 
-`IInvoiceRepository`: findById, findByOrderId, findByDate, save. UNIQUE(orderId) ngăn tạo hai hóa đơn thành công. Tổng tiền phải khớp snapshot, chỉ hóa đơn thanh toán thành công được tính doanh thu. Khi đã ghi nhận tiền mà bước đóng đơn/giải phóng bàn lỗi, tiếp tục xử lý không thu tiền lần nữa.
+Order dùng ID ổn định trong create request và lưu orders.id; retry so tableId/staffId, trả đơn hiện tại trước khi gọi occupy, không tái tạo PAID/CANCELLED. Không lưu payload request riêng. Tổng tiền invoice phải khớp snapshot, invoice bất biến, không thu lần hai hoặc rollback sau commit. Nếu Order/Table lỗi sau ghi invoice hoặc process crash, có thể cần đối soát thủ công; không tự phục hồi sau restart.
+
+Doanh thu giữ JSON integer; repository đọc tổng chính xác và Application kiểm tra overflow trước chuyển sang number, trả 500 REVENUE_OVERFLOW khi vượt giới hạn. Không thêm Entity hay bảng doanh thu.
 
 ## 7. Tổng hợp
 
@@ -145,7 +147,7 @@ Money của Billing độc lập với Money của Order; không cần thư vi�
 | Order | Order, OrderItem | Money | IOrderRepository |
 | Billing | Invoice | Money, InvoiceItemSnapshot | IInvoiceRepository |
 
-Tổng: 6 Entity, 3 Value Object tính theo Context, 5 Repository nghiệp vụ. CheckoutProcess là đối tượng Application, không tính vào thống kê Domain.
+Tổng: 6 Entity, 3 Value Object tính theo Context, 5 Repository nghiệp vụ.
 
 ## 8. Liên hệ Clean Architecture và State Pattern
 

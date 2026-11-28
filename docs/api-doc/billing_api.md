@@ -1,64 +1,91 @@
 # CSMS — Billing API Contract
 
-Port `3005` · Database `billing_db` · Neon `csms-billing`. Đọc [quy ước chung](api_conventions.md) và [luồng tích hợp](integration_flows.md).
+Đọc [quy ước chung](api_conventions.md), [luồng tích hợp](integration_flows.md) và [OpenAPI chính thức](openapi/billing.openapi.yaml). REST đồng bộ; hợp đồng MVP cho đồ án 7 ngày, chưa triển khai backend.
 
-| Method | Endpoint | Quyền | Thành công |
+| Method | Endpoint | Quyền | HTTP thành công |
 |---|---|---|---|
 | GET | `/api/billing/orders/{id}/preview` | STAFF | 200 |
-| POST | `/api/billing/orders/{id}/checkout` | STAFF | 201 |
-| GET | `/api/billing/checkouts/{id}` | STAFF | 200 |
+| POST | `/api/billing/orders/{id}/checkout` | STAFF | 200, 201 |
 | GET | `/api/billing/invoices` | MANAGER | 200 |
 | GET | `/api/billing/invoices/{id}` | MANAGER | 200 |
 | GET | `/api/billing/revenue/daily` | MANAGER | 200 |
-
 
 ## GET `/api/billing/orders/{id}/preview`
 
 **Quyền:** STAFF. Đọc Order OPEN không rỗng; không khóa, không ghi nhận tiền.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-$ref: '#/components/schemas/Preview'
-
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_IS_EMPTY` (422), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Preview"
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID
+
+- **422**: ORDER_IS_EMPTY
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/billing/orders/{id}/checkout`
 
-**Quyền:** STAFF. Idempotency-Key = checkoutId; xác nhận thủ công; khóa Order, kiểm tra tổng tiền, ghi hóa đơn, mark-paid, release.
-
-**Thành công:** 201 / 202, 200.
+**Quyền:** STAFF. REST đồng bộ: Idempotency-Key là checkoutId UUID, lưu invoices.checkout_id UNIQUE. Nếu invoice cùng checkoutId/orderId/staffId/paymentMethod/expectedTotal tồn tại, trả 200 Invoice và không thu tiền, mark-paid hoặc release lại. Không kiểm tra lại expectedOrderVersion cũ ở nhánh replay. Nếu chưa có invoice: khóa Order, kiểm tra tổng, ghi invoice, mark-paid, release; hoàn tất trả 201 Invoice.
 
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-| `Idempotency-Key` | header | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+- name: Idempotency-Key
+  in: header
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   paymentMethod:
     type: string
     enum:
-    - CASH
-    - BANK_TRANSFER
+      - CASH
+      - BANK_TRANSFER
   expectedOrderVersion:
     type: integer
     minimum: 1
@@ -68,163 +95,249 @@ properties:
     minimum: 1
     maximum: 9007199254740991
 required:
-- paymentMethod
-- expectedOrderVersion
-- expectedTotal
+  - paymentMethod
+  - expectedOrderVersion
+  - expectedTotal
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Idempotent replay
 
 ```yaml
-
-$ref: '#/components/schemas/Checkout'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Invoice"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Response bổ sung**
+- **201**: Success
 
 ```yaml
-
-202:
-  $ref: '#/components/schemas/Checkout'
-200:
-  $ref: '#/components/schemas/Checkout'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Invoice"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `IDEMPOTENCY_KEY_REUSED` (409), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_IS_EMPTY` (422), `ORDER_NOT_FOUND` (404), `PAYMENT_AMOUNT_CHANGED` (409), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
 
-## GET `/api/billing/checkouts/{id}`
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
 
-**Quyền:** STAFF. Chỉ Staff khởi tạo checkout được xem tiến độ; không yêu cầu thu tiền lại.
+- **404**: ORDER_NOT_FOUND
 
-**Thành công:** 200.
+- **409**: CHECKOUT_IN_PROGRESS, IDEMPOTENCY_KEY_REUSED, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, PAYMENT_AMOUNT_CHANGED, VERSION_CONFLICT
 
-**Parameters**
+- **422**: ORDER_IS_EMPTY
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+- **500**: INTERNAL_SERVER_ERROR
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
-```yaml
-
-$ref: '#/components/schemas/Checkout'
-
-```
-
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_NOT_FOUND` (404), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
-
+- **503**: DEPENDENCY_UNAVAILABLE; lỗi một phần hoặc kết quả chưa rõ. Nếu invoice đã tồn tại, error.details.paymentRecorded=true kèm invoiceId/orderId/checkoutId và manualReconciliationRequired=true; không thu tiền lại và không rollback invoice. Timeout commit chưa rõ: không khẳng định chưa thanh toán; đối soát thủ công.
 
 ## GET `/api/billing/invoices`
 
 **Quyền:** MANAGER. Danh sách hóa đơn đã ghi nhận; paidAt giảm dần.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `date` | query | Không | string date |
-| `page` | query | Không | integer  |
-| `limit` | query | Không | integer  |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: array
-items:
-  $ref: '#/components/schemas/Invoice'
-
+- name: date
+  in: query
+  required: false
+  schema:
+    type: string
+    format: date
+- name: page
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 2147483647
+    default: 1
+- name: limit
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: array
+    items:
+      $ref: "#/components/schemas/Invoice"
+  meta:
+    type: object
+    properties:
+      page:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      total:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+    required:
+      - page
+      - limit
+      - total
+    additionalProperties: false
+required:
+  - data
+  - meta
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/api/billing/invoices/{id}`
 
 **Quyền:** MANAGER. Chi tiết hóa đơn bất biến.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-$ref: '#/components/schemas/Invoice'
-
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `INVOICE_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Invoice"
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: INVOICE_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/api/billing/revenue/daily`
 
-**Quyền:** MANAGER. Tổng doanh thu theo ngày Asia/Ho_Chi_Minh; chỉ hóa đơn đã ghi nhận.
-
-**Thành công:** 200.
+**Quyền:** MANAGER. Doanh thu theo ngày Asia/Ho_Chi_Minh từ invoices đã ghi nhận. Cộng chính xác trước khi chuyển JavaScript number; nếu tổng, các tổng theo phương thức hoặc invoiceCount vượt 9007199254740991, trả HTTP 500 REVENUE_OVERFLOW, không trả số làm tròn hoặc chuỗi.
 
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `date` | query | Có | string date |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: object
-properties:
-  date:
+- name: date
+  in: query
+  required: true
+  schema:
     type: string
     format: date
-  timezone:
-    type: string
-    enum:
-    - Asia/Ho_Chi_Minh
-  totalRevenue: &id001
-    type: integer
-    minimum: 0
-    maximum: 9007199254740991
-  invoiceCount:
-    type: integer
-    minimum: 0
-    maximum: 9007199254740991
-  cashRevenue: *id001
-  bankTransferRevenue: *id001
-required:
-- date
-- timezone
-- totalRevenue
-- invoiceCount
-- cashRevenue
-- bankTransferRevenue
-additionalProperties: false
-
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: object
+    properties:
+      date:
+        type: string
+        format: date
+      timezone:
+        type: string
+        enum:
+          - Asia/Ho_Chi_Minh
+      totalRevenue:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      invoiceCount:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      cashRevenue:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      bankTransferRevenue:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+    required:
+      - date
+      - timezone
+      - totalRevenue
+      - invoiceCount
+      - cashRevenue
+      - bankTransferRevenue
+    additionalProperties: false
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR, REVENUE_OVERFLOW
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## Schema giao tiếp của service
 
-Các `$ref` trỏ đến schema bên dưới hoặc OpenAPI cùng service. Schema wire không phải Domain Entity hoặc class DTO dùng chung xuyên repository. Request/response/internal API DTO của provider thuộc Presentation; DTO của consumer khi gọi service ngoài thuộc Infrastructure/external-dtos, được gateway map sang Application input/output.
+Request/response và internal API DTO do service cung cấp thuộc Presentation; DTO của service ngoài được gọi thuộc Infrastructure/external-dtos. Không chia sẻ class Domain/DTO xuyên repository.
 
 ```yaml
-
 ErrorResponse:
   type: object
   properties:
@@ -240,90 +353,80 @@ ErrorResponse:
           nullable: true
           additionalProperties: true
       required:
-      - code
-      - message
-      - details
+        - code
+        - message
+        - details
       additionalProperties: false
   required:
-  - error
+    - error
   additionalProperties: false
 Invoice:
   type: object
-  properties: &id003
-    id: &id001
+  properties:
+    id:
       type: string
       format: uuid
-    orderId: *id001
-    tableId: *id001
-    staffId: *id001
+    orderId:
+      type: string
+      format: uuid
+    tableId:
+      type: string
+      format: uuid
+    staffId:
+      type: string
+      format: uuid
     items:
       type: array
       items:
         type: object
         properties:
-          productName: &id005
+          productName:
             type: string
-          unitPrice: &id002
+          unitPrice:
             type: integer
             minimum: 1
             maximum: 9007199254740991
-          quantity: &id006
+          quantity:
             type: integer
             minimum: 1
             maximum: 2147483647
         required:
-        - productName
-        - unitPrice
-        - quantity
+          - productName
+          - unitPrice
+          - quantity
         additionalProperties: false
-    totalAmount: *id002
+    totalAmount:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
     paymentMethod:
       type: string
       enum:
-      - CASH
-      - BANK_TRANSFER
+        - CASH
+        - BANK_TRANSFER
     paidAt:
       type: string
       format: date-time
-  required: &id004
-  - id
-  - orderId
-  - tableId
-  - staffId
-  - items
-  - totalAmount
-  - paymentMethod
-  - paidAt
-  additionalProperties: false
-Checkout:
-  type: object
-  properties:
-    checkoutId: *id001
-    progress:
+    checkoutId:
       type: string
-      enum:
-      - PENDING
-      - ORDER_LOCKED
-      - INVOICE_CREATED
-      - ORDER_PAID
-      - TABLE_RELEASED
-      - COMPLETED
-      - ABORTED
-    invoice:
-      type: object
-      properties: *id003
-      required: *id004
-      additionalProperties: false
-      nullable: true
+      format: uuid
   required:
-  - checkoutId
-  - progress
-  - invoice
+    - id
+    - orderId
+    - tableId
+    - staffId
+    - items
+    - totalAmount
+    - paymentMethod
+    - paidAt
+    - checkoutId
   additionalProperties: false
 Preview:
   type: object
   properties:
-    orderId: *id001
+    orderId:
+      type: string
+      format: uuid
     orderVersion:
       type: integer
       minimum: 1
@@ -333,24 +436,34 @@ Preview:
       items:
         type: object
         properties:
-          productName: *id005
-          unitPrice: *id002
-          quantity: *id006
-          subtotal: *id002
+          productName:
+            type: string
+          unitPrice:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
+          quantity:
+            type: integer
+            minimum: 1
+            maximum: 2147483647
+          subtotal:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
         required:
-        - productName
-        - unitPrice
-        - quantity
-        - subtotal
+          - productName
+          - unitPrice
+          - quantity
+          - subtotal
         additionalProperties: false
-    totalAmount: *id002
+    totalAmount:
+      type: integer
+      minimum: 1
+      maximum: 9007199254740991
   required:
-  - orderId
-  - orderVersion
-  - items
-  - totalAmount
+    - orderId
+    - orderVersion
+    - items
+    - totalAmount
   additionalProperties: false
-
 ```
-
-Đặc tả đầy đủ: [OpenAPI](openapi/billing.openapi.yaml).

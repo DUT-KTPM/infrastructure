@@ -3,20 +3,19 @@ info:
   title: CSMS Table Service API
   version: 1.0.0
 servers:
-- url: http://localhost:8080
-  description: Public gateway only
-- &id003
-  url: http://table-service:3003
-  description: Internal Docker network
+  - url: http://localhost:8080
+    description: Public gateway only
+  - url: http://table-service:3003
+    description: Internal Docker network
 paths:
   /api/tables:
     get:
       operationId: get_api_tables
       summary: Danh sách bàn toàn quán.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -26,50 +25,50 @@ paths:
                   data:
                     type: array
                     items:
-                      $ref: '#/components/schemas/Table'
+                      $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
     post:
       operationId: post_api_tables
       summary: Tạo bàn AVAILABLE.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '201':
+        "201":
           description: Success
           content:
             application/json:
@@ -77,55 +76,55 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
           description: TABLE_NAME_EXISTS
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
+        - MANAGER
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              properties: &id002
+              properties:
                 name:
                   type: string
                   minLength: 1
@@ -135,17 +134,17 @@ paths:
                   minimum: 1
                   maximum: 2147483647
               required:
-              - name
-              - capacity
+                - name
+                - capacity
               additionalProperties: false
   /api/tables/{id}:
     get:
       operationId: get_api_tables_id
       summary: Chi tiết bàn.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -153,63 +152,63 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: &id001
-          type: string
-          format: uuid
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
     patch:
       operationId: patch_api_tables_id
       summary: Chỉ sửa tên/sức chứa; body không rỗng.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -217,60 +216,62 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
           description: TABLE_NAME_EXISTS
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -278,16 +279,24 @@ paths:
             schema:
               type: object
               minProperties: 1
-              properties: *id002
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 50
+                capacity:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
               additionalProperties: false
   /api/tables/{id}/deactivate:
     post:
       operationId: post_api_tables_id_deactivate
       summary: AVAILABLE → INACTIVE.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -295,68 +304,70 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
           description: TABLE_INVALID_STATE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
   /api/tables/{id}/activate:
     post:
       operationId: post_api_tables_id_activate
       summary: INACTIVE → AVAILABLE.
       security:
-      - bearerAuth: []
+        - bearerAuth: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -364,69 +375,71 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: ACCOUNT_LOCKED, FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
           description: TABLE_INVALID_STATE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-roles:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
   /internal/tables/{id}:
     get:
       operationId: get_internal_tables_id
       summary: Đọc trạng thái và chủ sở hữu hiện tại.
       security:
-      - serviceName: []
-        serviceToken: []
+        - serviceName: []
+          serviceToken: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -434,66 +447,68 @@ paths:
                 type: object
                 properties:
                   data:
-                    $ref: '#/components/schemas/Table'
+                    $ref: "#/components/schemas/Table"
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-allowed-callers:
-      - order
-      - billing
+        - order
+        - billing
       servers:
-      - *id003
+        - url: http://table-service:3003
+          description: Internal Docker network
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
   /internal/tables/{id}/occupy:
     post:
       operationId: post_internal_tables_id_occupy
-      summary: Atomic conditional update; cùng orderId trả 200; bàn khác chủ hoặc
-        inactive trả 409.
+      summary: Atomic conditional update; cùng orderId trả 200; bàn khác chủ hoặc inactive trả 409.
       security:
-      - serviceName: []
-        serviceToken: []
+        - serviceName: []
+          serviceToken: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -503,71 +518,78 @@ paths:
                   data:
                     type: object
                     properties:
-                      id: *id001
+                      id:
+                        type: string
+                        format: uuid
                       status:
                         type: string
                         enum:
-                        - OCCUPIED
-                      currentOrderId: *id001
+                          - OCCUPIED
+                      currentOrderId:
+                        type: string
+                        format: uuid
                     required:
-                    - id
-                    - status
-                    - currentOrderId
+                      - id
+                      - status
+                      - currentOrderId
                     additionalProperties: false
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
           description: TABLE_INACTIVE, TABLE_OCCUPIED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-allowed-callers:
-      - order
+        - order
       servers:
-      - *id003
+        - url: http://table-service:3003
+          description: Internal Docker network
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -575,20 +597,21 @@ paths:
             schema:
               type: object
               properties:
-                orderId: *id001
+                orderId:
+                  type: string
+                  format: uuid
               required:
-              - orderId
+                - orderId
               additionalProperties: false
   /internal/tables/{id}/release:
     post:
       operationId: post_internal_tables_id_release
-      summary: Chỉ giải phóng nếu currentOrderId khớp; khác chủ trả released=false,
-        không thay đổi bàn.
+      summary: Chỉ giải phóng nếu currentOrderId khớp; khác chủ trả released=false, không thay đổi bàn.
       security:
-      - serviceName: []
-        serviceToken: []
+        - serviceName: []
+          serviceToken: []
       responses:
-        '200':
+        "200":
           description: Success
           content:
             application/json:
@@ -600,70 +623,73 @@ paths:
                     properties:
                       released:
                         type: boolean
-                      status: &id005
+                      status:
                         type: string
                         enum:
-                        - AVAILABLE
-                        - OCCUPIED
-                        - INACTIVE
+                          - AVAILABLE
+                          - OCCUPIED
+                          - INACTIVE
                       currentOrderId:
                         type: string
                         format: uuid
                         nullable: true
                     required:
-                    - released
-                    - status
-                    - currentOrderId
+                      - released
+                      - status
+                      - currentOrderId
                     additionalProperties: false
                 required:
-                - data
+                  - data
                 additionalProperties: false
-        '400':
+        "400":
           description: VALIDATION_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
           description: UNAUTHORIZED
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
           description: FORBIDDEN
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
           description: TABLE_NOT_FOUND
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '500':
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
           description: INTERNAL_SERVER_ERROR
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '503':
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
           description: DEPENDENCY_UNAVAILABLE
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ErrorResponse'
+                $ref: "#/components/schemas/ErrorResponse"
       x-allowed-callers:
-      - order
-      - billing
+        - order
+        - billing
       servers:
-      - *id003
+        - url: http://table-service:3003
+          description: Internal Docker network
       parameters:
-      - name: id
-        in: path
-        required: true
-        schema: *id001
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
       requestBody:
         required: true
         content:
@@ -671,9 +697,11 @@ paths:
             schema:
               type: object
               properties:
-                orderId: *id001
+                orderId:
+                  type: string
+                  format: uuid
               required:
-              - orderId
+                - orderId
               additionalProperties: false
 components:
   schemas:
@@ -692,91 +720,19 @@ components:
               nullable: true
               additionalProperties: true
           required:
-          - code
-          - message
-          - details
+            - code
+            - message
+            - details
           additionalProperties: false
       required:
-      - error
-      additionalProperties: false
-    User:
-      type: object
-      properties:
-        id: *id001
-        username:
-          type: string
-          maxLength: 50
-        fullName:
-          type: string
-          maxLength: 100
-        role:
-          type: string
-          enum:
-          - MANAGER
-          - STAFF
-        status:
-          type: string
-          enum:
-          - ACTIVE
-          - LOCKED
-        createdAt: &id004
-          type: string
-          format: date-time
-        updatedAt: *id004
-      required:
-      - id
-      - username
-      - fullName
-      - role
-      - status
-      - createdAt
-      - updatedAt
-      additionalProperties: false
-    Product:
-      type: object
-      properties:
-        id: *id001
-        name:
-          type: string
-          maxLength: 150
-        description:
-          type: string
-          nullable: true
-        sellingPrice: &id006
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        category:
-          type: string
-          enum:
-          - DRINK
-          - CAKE
-          - SNACK
-        imageUrl:
-          type: string
-          nullable: true
-        status:
-          type: string
-          enum:
-          - AVAILABLE
-          - UNAVAILABLE
-        createdAt: *id004
-        updatedAt: *id004
-      required:
-      - id
-      - name
-      - description
-      - sellingPrice
-      - category
-      - imageUrl
-      - status
-      - createdAt
-      - updatedAt
+        - error
       additionalProperties: false
     Table:
       type: object
       properties:
-        id: *id001
+        id:
+          type: string
+          format: uuid
         name:
           type: string
           maxLength: 50
@@ -784,181 +740,30 @@ components:
           type: integer
           minimum: 1
           maximum: 2147483647
-        status: *id005
+        status:
+          type: string
+          enum:
+            - AVAILABLE
+            - OCCUPIED
+            - INACTIVE
         currentOrderId:
           type: string
           format: uuid
           nullable: true
-        createdAt: *id004
-        updatedAt: *id004
-      required:
-      - id
-      - name
-      - capacity
-      - status
-      - currentOrderId
-      - createdAt
-      - updatedAt
-      additionalProperties: false
-    Order:
-      type: object
-      properties:
-        id: *id001
-        tableId: *id001
-        staffId: *id001
-        status:
-          type: string
-          enum:
-          - OPEN
-          - PAID
-          - CANCELLED
-        version:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        isCheckingOut:
-          type: boolean
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              id: *id001
-              productId: *id001
-              productName:
-                type: string
-              unitPrice: *id006
-              quantity:
-                type: integer
-                minimum: 1
-                maximum: 2147483647
-              subtotal: *id006
-            required:
-            - id
-            - productId
-            - productName
-            - unitPrice
-            - quantity
-            - subtotal
-            additionalProperties: false
-        totalAmount:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        createdAt: *id004
-        updatedAt: *id004
-        closedAt:
+        createdAt:
           type: string
           format: date-time
-          nullable: true
-      required:
-      - id
-      - tableId
-      - staffId
-      - status
-      - version
-      - isCheckingOut
-      - items
-      - totalAmount
-      - createdAt
-      - updatedAt
-      - closedAt
-      additionalProperties: false
-    Invoice:
-      type: object
-      properties: &id007
-        id: *id001
-        orderId: *id001
-        tableId: *id001
-        staffId: *id001
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              productName: &id009
-                type: string
-              unitPrice: *id006
-              quantity: &id010
-                type: integer
-                minimum: 1
-                maximum: 2147483647
-            required:
-            - productName
-            - unitPrice
-            - quantity
-            additionalProperties: false
-        totalAmount: *id006
-        paymentMethod:
+        updatedAt:
           type: string
-          enum:
-          - CASH
-          - BANK_TRANSFER
-        paidAt: *id004
-      required: &id008
-      - id
-      - orderId
-      - tableId
-      - staffId
-      - items
-      - totalAmount
-      - paymentMethod
-      - paidAt
-      additionalProperties: false
-    Checkout:
-      type: object
-      properties:
-        checkoutId: *id001
-        progress:
-          type: string
-          enum:
-          - PENDING
-          - ORDER_LOCKED
-          - INVOICE_CREATED
-          - ORDER_PAID
-          - TABLE_RELEASED
-          - COMPLETED
-          - ABORTED
-        invoice:
-          type: object
-          properties: *id007
-          required: *id008
-          additionalProperties: false
-          nullable: true
+          format: date-time
       required:
-      - checkoutId
-      - progress
-      - invoice
-      additionalProperties: false
-    Preview:
-      type: object
-      properties:
-        orderId: *id001
-        orderVersion:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              productName: *id009
-              unitPrice: *id006
-              quantity: *id010
-              subtotal: *id006
-            required:
-            - productName
-            - unitPrice
-            - quantity
-            - subtotal
-            additionalProperties: false
-        totalAmount: *id006
-      required:
-      - orderId
-      - orderVersion
-      - items
-      - totalAmount
+        - id
+        - name
+        - capacity
+        - status
+        - currentOrderId
+        - createdAt
+        - updatedAt
       additionalProperties: false
   securitySchemes:
     bearerAuth:

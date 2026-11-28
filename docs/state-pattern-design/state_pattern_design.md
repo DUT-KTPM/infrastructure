@@ -20,7 +20,7 @@ stateDiagram-v2
     CANCELLED --> [*]
 ```
 
-PAID và CANCELLED là trạng thái kết thúc, chỉ đọc. OPEN có thể rỗng nhưng phải có món trước thanh toán. Khóa checkout là thông tin kỹ thuật, không phải trạng thái thứ tư.
+PAID và CANCELLED là trạng thái kết thúc, chỉ đọc. Application có thể nhận diện cancel replay trên CANCELLED hoặc invoice replay và trả dữ liệu hiện có mà không gọi hành vi mutation Domain; không vi phạm ma trận chuyển trạng thái. OPEN có thể rỗng nhưng phải có món trước thanh toán. Khóa checkout là thông tin kỹ thuật, không phải trạng thái thứ tư.
 
 | Hành vi | OPEN bình thường | OPEN đang checkout | PAID | CANCELLED |
 |---|---|---|---|---|
@@ -136,6 +136,7 @@ Có hai cách hợp lệ: Context quyết định State kế tiếp sau khi Stat
 - Application điều phối Use Case và giao tiếp Menu/Table/Billing qua port thích hợp; không trực tiếp sửa State.
 - Infrastructure lưu enum, phục hồi State bằng mapper/rehydrate và bảo vệ concurrency bằng transaction/version.
 - State Pattern không thay thế checkout lock, idempotency, optimistic locking hay local transaction.
+- Billing điều phối REST đồng bộ; không lưu tiến độ hoặc tự phục hồi khi crash. Khóa checkout có thể cần đối soát thủ công sau lỗi một phần.
 - Không bổ sung refund; ví dụ REFUNDED trong trao đổi chỉ phục vụ học tập.
 
 ## 6. Câu hỏi phản biện

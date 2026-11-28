@@ -92,7 +92,7 @@ Ví dụ các phương thức bên trong Order (rút gọn):
 ```ts
 get status(): OrderStatus { return this.state.status; }
 private ensureNotCheckingOut(): void {
-  if (this.checkoutId !== null) throw new Error('ORDER_CHECKOUT_IN_PROGRESS');
+  if (this.checkoutId !== null) throw new Error('CHECKOUT_IN_PROGRESS');
 }
 addItem(item: OrderItem): void {
   this.state.addItem();
@@ -110,36 +110,20 @@ cancel(): void {
 
 `updateItemQuantity` và `removeItem` cũng phải kiểm tra State và khóa checkout trước mutation. Số lượng là số nguyên dương; xóa dùng hành vi riêng. Order mới có thể rỗng. Money dùng số nguyên VND an toàn, không âm. Tổng tiền bằng tổng thành tiền từng dòng. Khi thêm món, Application lấy giá/tên/trạng thái bán từ Menu; chỉ món AVAILABLE mới được thêm. Không ghi đè giá cũ khi giá hiện tại thay đổi. Nếu tăng số lượng vì khách gọi thêm, áp dụng giá hiện tại cho phần tăng; nếu khác giá tạo dòng mới. Giảm số lượng giữ giá snapshot của dòng hiện có.
 
-## 4. Checkout lock và hợp đồng Billing
+## 4. Checkout lock và REST đồng bộ
 
 | Status | checkoutId | Ý nghĩa |
 |---|---|---|
-| OPEN | null | Đơn có thể chỉnh sửa |
-| OPEN | CHK001 | Đơn bị khóa để thanh toán |
-| PAID | CHK001 | Giao dịch đã hoàn tất ở Order |
+| OPEN | null | Có thể chỉnh sửa |
+| OPEN | UUID | Đang khóa để thanh toán |
+| PAID | UUID | Giữ định danh để mark-paid cùng ID là no-op |
 | CANCELLED | null | Đơn đã hủy |
 
-Billing là orchestrator. Order không gọi Billing. Các API nội bộ phải xác thực service gọi; không mở cho client công khai. Checkout ID không rỗng, ổn định cho mỗi lần thanh toán. Billing phải lưu tiến độ bền vững trước khi gọi Order, cùng dữ liệu xác nhận (version, số tiền, phương thức). Không tự động mở khóa khi timeout.
-
-```mermaid
-sequenceDiagram
-    participant B as Billing Service
-    participant O as Order Service
-    participant T as Table Service
-    B->>B: Lưu checkout attempt
-    B->>O: prepareCheckout(checkoutId, expectedVersion)
-    O-->>B: Snapshot đã khóa
-    B->>B: Ghi nhận invoice duy nhất
-    B->>O: markAsPaid(checkoutId)
-    O-->>B: PAID hoặc retry thành công
-    B->>T: release(tableId, orderId)
-    T-->>B: Success
-    B->>B: Hoàn tất tiến trình
-```
+Billing gọi prepare-checkout → ghi invoice → mark-paid → release trực tiếp qua synchronous REST. Invoice có checkout_id UNIQUE và order_id UNIQUE. Không lưu tiến độ/đối tượng điều phối riêng. Nếu process crash, khóa có thể còn và Order/Table có thể chưa đồng bộ; cần đối soát thủ công, không tự tiếp tục hoặc mở khóa theo timeout.
 
 ### prepareCheckout
 
-Kiểm tra OPEN, ID hợp lệ, đơn không rỗng, version khớp với preview đã được Staff xác nhận. Nếu cùng checkoutId đã giữ khóa, trả snapshot hiện tại của đơn bị khóa; không kiểm tra lại version preview cũ trước nhánh retry. Nếu ID khác đang giữ khóa, báo conflict. Kiểm tra và lưu khóa nguyên tử với optimistic locking. Billing phải kiểm tra số tiền snapshot phù hợp với xác nhận của nhân viên trước khi ghi nhận hóa đơn.
+Kiểm tra OPEN, UUID hợp lệ, nonempty và expectedVersion. Cùng checkoutId đang giữ khóa trả snapshot trước nhánh kiểm tra expectedVersion cũ; checkout khác báo CHECKOUT_IN_PROGRESS. Lưu khóa qua local transaction/CAS. Billing xác minh tổng snapshot khớp expectedTotal trước insert invoice.
 
 ```ts
 prepareCheckout(checkoutId: string, expectedVersion: number): void {
@@ -155,7 +139,7 @@ prepareCheckout(checkoutId: string, expectedVersion: number): void {
 
 ### markAsPaid
 
-Chỉ Billing được gọi sau khi ghi nhận thanh toán bền vững. Order kiểm tra ID; Order không thể tự xác minh hóa đơn bằng cách truy cập billing_db. Retry PAID với cùng ID trả thành công mà không ghi thêm hoặc đổi timestamp/version.
+Chỉ Billing gọi sau khi invoice commit. PAID cùng checkoutId là retry no-op; không đổi closedAt/version. Order không truy cập billing_db.
 
 ```ts
 markAsPaid(checkoutId: string): void {
@@ -168,28 +152,28 @@ markAsPaid(checkoutId: string): void {
 }
 ```
 
-### abortCheckout
+### abortCheckout — compensation có điều kiện
 
-Chỉ thực hiện khi Billing xác định chắc chắn chưa ghi nhận thanh toán và đã ngăn tiến trình đó tạo hóa đơn sau khi abort. Billing phải tuần tự hóa quyết định abort và ghi nhận invoice trong tiến trình bền vững. Không dùng TTL tự mở khóa. Không dùng lại checkoutId đã abort cho lần thanh toán mới. Wire API abort đã có trong docs/api-doc/order_api.md; cơ chế nhận diện retry abort và ngăn prepare cũ tái khóa vẫn cần nhóm chốt ở mức persistence/recovery; tối thiểu lưu kết quả thao tác theo ID hoặc đối soát tiến trình trước khi retry.
+Chỉ Billing gọi trong một request đang chạy khi biết chắc chưa ghi invoice, không có insert/commit/request cạnh tranh chưa rõ kết quả. Timeout hoặc chỉ nhìn thấy chưa có invoice không đủ kết luận an toàn. Không bao giờ abort sau khi invoice tồn tại. Không lưu lịch sử abort để chặn prepare đến trễ; giới hạn delayed request được chấp nhận cho MVP.
 
 ```ts
 abortCheckout(checkoutId: string): void {
   if (!checkoutId.trim()) throw new Error('INVALID_CHECKOUT_ID');
   this.state.prepareCheckout();
+  if (this.checkoutId === null) return;
   if (this.checkoutId !== checkoutId) throw new Error('INVALID_CHECKOUT_ID');
   this.checkoutId = null;
 }
 ```
 
-Code trên chỉ kiểm tra invariant cục bộ, không tự bảo đảm việc Billing chưa ghi nhận tiền. Application và hợp đồng tích hợp phải bảo đảm điều kiện đó.
+Đây là kiểm tra invariant cục bộ minh họa. Billing phải bảo đảm điều kiện compensation; Order không tự biết invoice đã được lưu ở service khác. Không coi đoạn code là bảo đảm chịu lỗi phân tán.
 
-### Xử lý lỗi
+### Kết quả và retry
 
-- Timeout prepare: retry cùng checkoutId hoặc truy vấn kết quả, không tạo checkout mới một cách mù quáng.
-- Invoice đã ghi nhận: tiếp tục markAsPaid và release; không yêu cầu khách trả lại tiền, không abort.
-- Timeout markAsPaid: retry cùng ID; nếu đã PAID đúng ID trả thành công.
-- Table release thất bại: Billing giữ tiến độ và retry theo đúng orderId; không chuyển PAID về OPEN.
-- Tạo/hủy Order: Order Application điều phối occupy/release và lưu tiến độ cần phục hồi theo tài liệu data_consistency.md.
+- Create Order dùng orderId ổn định; replay trả Order hiện tại trước occupy. Cancel đã CANCELLED không chuyển lại OPEN.
+- Billing kiểm tra invoice theo checkoutId trước prepare. Replay cùng dữ liệu trả invoice và không chạy mark-paid/release lại; không thu tiền lần hai.
+- Invoice đã commit nhưng downstream lỗi: giữ invoice, trả DEPENDENCY_UNAVAILABLE với paymentRecorded=true và thông tin cần đối soát; không rollback thanh toán.
+- Process crash hoặc request đến trễ: không tự sửa trạng thái; nhân viên có thể phải đối soát thủ công. Không có API tiến độ.
 
 ## 5. Persistence và concurrency
 
@@ -234,12 +218,12 @@ Nếu không cập nhật được dòng nào, rollback toàn bộ mutation và 
 - [ ] ST-14 Abort hợp lệ mở khóa; sai ID bị từ chối.
 - [ ] ST-15 Rehydrate đúng cả ba State, không mất metadata.
 
-Kiểm thử bổ sung: giá thay đổi khi gọi thêm món; retry prepare cùng ID; preview version lỗi thời; hai thao tác cạnh tranh cùng version; rollback OrderItems khi save lỗi; timeout sau khi commit; invoice duy nhất; release cũ không ảnh hưởng bàn của đơn mới; abort không chạy đồng thời với ghi nhận thanh toán. Các ca concurrency và distributed failure cần integration/E2E test, không chỉ unit test.
+Kiểm thử bổ sung: giá thay đổi khi gọi thêm món; retry prepare cùng ID; preview version lỗi thời; hai thao tác cạnh tranh cùng version; rollback OrderItems khi save lỗi; invoice unique theo orderId/checkoutId; release cũ không ảnh hưởng bàn của đơn mới; lỗi sau invoice commit trả thông tin đối soát và không thu tiền lại. Không đặt tiêu chí tự động phục hồi khi crash hoặc chống mọi delayed request.
 
 ## 7. Quy tắc triển khai và nguồn
 
 Đọc `AGENTS.md`, `docs/domain-model-design/`, `docs/clean-architecture/`, `docs/microservices-design/data_consistency.md` và `state_pattern_design.md` trước khi viết code. Không bổ sung trạng thái REFUNDED hoặc CHECKOUT. Không tạo OrderItemRepository độc lập. Không truy cập database ngoài Order Service.
 
-Tham khảo: https://refactoring.guru/design-patterns/state/typescript/example ; https://martinfowler.com/bliki/DDD_Aggregate.html ; https://microservices.io/patterns/data/saga.html ; https://microservices.io/patterns/data/database-per-service.html .
+Tham khảo: https://refactoring.guru/design-patterns/state/typescript/example ; https://martinfowler.com/bliki/DDD_Aggregate.html ; https://microservices.io/patterns/data/database-per-service.html .
 
-Endpoint cụ thể theo docs/api-doc/. Lưu tiến độ bền vững đã được mô tả trong Database Design; cơ chế chống retry cũ sau abort và serialize recovery vẫn là điểm cần nhóm xác nhận. Đây là điều kiện thiết kế cần kiểm thử, không phải cam kết hệ thống đã chịu lỗi hoàn chỉnh.
+Endpoint theo docs/api-doc/; schema chỉ 6 bảng. Bản thiết kế MVP chấp nhận đối soát thủ công khi partial failure/crash/delayed request. Rehydrate State là ánh xạ dữ liệu khi đọc Aggregate, không phải tự động phục hồi nghiệp vụ.

@@ -1,23 +1,50 @@
-# CSMS — API conventions
+# CSMS — API conventions (MVP 7 ngày)
 
-Hợp đồng giao tiếp chính thức thuộc DUT-KTPM/infrastructure tại docs/api-doc/, gồm các tài liệu Markdown và 5 OpenAPI Specifications. Contract-first; REST/JSON đồng bộ, OpenAPI 3.0.3. Nginx localhost:8080 chỉ route /api/auth, /api/users, /api/products, /api/tables, /api/orders, /api/billing (cả path gốc và path con). Không expose /internal hoặc port backend ra Internet. Internal gọi qua Docker DNS: user-service:3001, menu-service:3002, table-service:3003, order-service:3004, billing-service:3005. TLS cho kết nối Neon; HTTPS cho public khi triển khai ngoài local. Token nội bộ chỉ trên mạng tin cậy; dùng TLS nếu qua mạng không tin cậy.
+API Contract chính thức của DUT-KTPM/infrastructure ở docs/api-doc/, gồm Markdown và OpenAPI 3.0.3. REST/JSON đồng bộ; Nginx localhost:8080 chỉ route /api/auth, /api/users, /api/products, /api/tables, /api/orders, /api/billing. Không expose /internal hoặc backend port. Internal gọi qua Compose DNS theo tên service, port 3001–3005; Neon bắt buộc TLS.
 
-## Quy ước
-- JSON camelCase; UUID thực, ISO 8601 UTC, tiền VND số nguyên an toàn <= 9007199254740991; kiểm tra tràn cả tổng và tích. Số lượng nguyên dương; version >=1. Database snake_case. Không nhận trường ngoài DTO, không cho body PATCH rỗng. Nullable khác optional.
-- Thành công `{ "data": ... }`; danh sách phân trang thêm `meta: {page,limit,total}`. Page mặc định 1, limit 20, tối đa 100. 204 không body. Lỗi `{ "error": {"code":"VERSION_CONFLICT","message":"...","details":null} }`; không lộ SQL, stack, secret. Frontend dùng code, không parse message. 202 nghĩa là chưa hoàn tất; không coi là thành công cuối cùng. Retry cùng key hoặc poll checkout. 503 chỉ khi chưa trả được kết quả đáng tin cậy; nếu đã ghi nhận operation và còn xử lý, ưu tiên 202.
-- JWT RS256, issuer csms-user-service, audience csms-api, exp 30 phút; kiểm tra chữ ký, algorithm, issuer, audience, expiry, sub; role hiện tại từ User auth-status, fail closed khi không xác minh được. User private key chỉ ở User; public key ở các service. Không refresh token/session; logout xóa token phía client, token cũ còn hiệu lực đến expiry trừ khi tài khoản bị khóa. Đây là giới hạn MVP.
-- Internal headers X-Service-Name và X-Service-Token phải khớp credential riêng từng caller và allowlist từng route; không tin tên service một mình. Không đưa secret vào Git, log, frontend. Internal auth-status không gọi lại chính nó. Không truyền quyền người dùng thông qua header tùy ý.
-- MANAGER không kế thừa STAFF. User quản lý tài khoản, Menu quản lý sản phẩm, Table quản lý bàn; cả hai xem menu/bàn/order và sửa/kích hoạt/ngừng bàn; chỉ STAFF tạo/sửa/hủy order và thanh toán; chỉ MANAGER xem hóa đơn/doanh thu. Checkout status chỉ staff khởi tạo (quyết định MVP để giới hạn dữ liệu).
-- Ba category cố định DRINK/CAKE/SNACK, không CRUD category. Product nghĩa là sản phẩm thuộc DRINK, CAKE hoặc SNACK.
-- Idempotency-Key UUID bắt buộc create/cancel order và checkout. Scope theo actor + operation + key; vì DB dùng key làm PK toàn service, key trùng khác actor/action/payload phải bị từ chối, không lộ kết quả. Lưu actor/action/payload chuẩn hóa trong order_operations.request_payload; checkout_processes có các trường tương ứng. Kiểm tra replay trước version; key cũ không tạo operation mới. Retry cùng key, không tự sinh key mới. Các chỉnh sửa món dùng expectedVersion; khi mất response đọc lại order, không tự cộng lại món.
-- DomainError thuần TypeScript; Presentation Exception Filter map sang HTTP; không trả ORM Entity. BaseOrmEntity/AuditableOrmEntity chỉ Infrastructure, không dùng Domain BaseEntity hoặc shared base xuyên service. TypeORM Data Mapper, Migration, 5 Neon Projects độc lập, mỗi service sở hữu một database, DATABASE_URL riêng qua TLS, synchronize: false; không cross-DB SQL.
+## 1. JSON, xác thực và quyền
 
-## HTTP và lỗi
+- JSON camelCase; UUID hợp lệ; thời gian ISO 8601 UTC, doanh thu theo ngày Asia/Ho_Chi_Minh. Database snake_case.
+- JWT RS256, issuer csms-user-service, audience csms-api, hết hạn sau 30 phút. Xác minh chữ ký/algorithm/issuer/audience/expiry/sub. Kiểm tra role/status hiện tại qua User auth-status; fail closed nếu không xác minh được. Private key chỉ ở User, public key tại các service.
+- Client-side logout: xóa token ở client; endpoint trả 204, không thu hồi token đã cấp trước expiry. Không thêm session/refresh token. Password tạo tài khoản tối thiểu 8 ký tự, lưu hash bcrypt.
+- Pagination mặc định page=1, limit=20, max=100. Đây là quyết định cuối cùng của MVP.
+- Internal dùng X-Service-Name + X-Service-Token riêng từng caller và allowlist theo endpoint. Không tin tên service hoặc role header tùy ý; không để secret trong frontend, Git hay log. User auth-status không gọi đệ quy chính nó.
+- MANAGER và STAFF độc lập. Chỉ STAFF tạo/sửa/hủy Order và xác nhận thanh toán; chỉ MANAGER xem invoice/doanh thu. Các quyền còn lại theo BR/UC, không thay đổi. Product.category chỉ DRINK/CAKE/SNACK.
+- DTO của endpoint provider thuộc Presentation (kể cả internal API DTO); DTO wire của service ngoài thuộc Infrastructure/external-dtos, gateway map sang Application input/output. Domain errors thuần TypeScript, exception filters map sang HTTP; không trả ORM Entity.
+
+## 2. Validation, response và lỗi
+
+Số lượng nguyên dương, version >=1, tiền VND số nguyên an toàn. Không nhận trường ngoài DTO. PATCH User/Product/Table có minProperties: 1 và additionalProperties: false; field riêng lẻ vẫn optional. Nullable khác optional.
+
+Thành công `{data: ...}`, danh sách có `meta: {page, limit, total}` khi phân trang; 204 không body. Lỗi `{error: {code, message, details}}`, không lộ SQL/stack/secret. Frontend dùng code, không parse message. Không có phản hồi accepted/chờ tiếp tục; request REST kết thúc bằng kết quả hoặc lỗi.
+
+Nếu invoice đã commit nhưng mark-paid/release lỗi: trả `503 DEPENDENCY_UNAVAILABLE`, details chứa `paymentRecorded: true`, `invoiceId`, `orderId`, `checkoutId`, `manualReconciliationRequired: true`. Không coi lỗi HTTP này là chưa thu tiền. Nếu kết quả commit chưa rõ, không khẳng định paymentRecorded=false, không tự thu thêm hoặc mở khóa; dùng cùng checkoutId để đọc lại invoice hoặc đối soát thủ công.
+
+## 3. Idempotency cơ bản, không lưu request riêng
+
+| Thao tác | Định danh và dữ liệu lưu | Nhánh retry |
+|---|---|---|
+| Create Order | Body orderId UUID ổn định → orders.id; staffId từ JWT, tableId trong orders | Nếu tồn tại, so tableId/staffId, trả 200 Order hiện tại trước occupy; khác dữ liệu trả 409 IDEMPOTENCY_KEY_REUSED. Lần đầu trả 201 |
+| Cancel Order | orderId trên path; không Idempotency-Key riêng | Nếu đã CANCELLED, không tăng version, có thể release lại đúng owner; giữ CANCELLED nếu release lỗi |
+| Checkout | Header Idempotency-Key UUID = checkoutId → invoices.checkout_id NOT NULL UNIQUE; invoices.order_id UNIQUE | Invoice cùng checkoutId/orderId/staffId/paymentMethod/expectedTotal trả 200; expectedOrderVersion cũ không được kiểm tra lại. Khác dữ liệu trả 409 IDEMPOTENCY_KEY_REUSED; cùng order nhưng key khác trả ORDER_ALREADY_PAID |
+| Chỉnh sửa món | expectedVersion trong request, local transaction/CAS | Đọc lại khi mất phản hồi; không tự cộng món lại bằng version mới |
+| Mark-paid | orders.checkout_id và status PAID | Cùng ID đã PAID là no-op, không đổi version/closedAt |
+| Release Table | current_order_id phải khớp orderId | Khác owner trả released=false, không sửa bàn mới |
+
+Billing tra invoice trước prepare; UNIQUE conflict được đọc lại để phân loại replay/conflict. Retry checkout chỉ trả invoice, không tự chạy mark-paid/release bị thiếu. 200 Invoice xác nhận thanh toán đã ghi nhận, không bảo đảm trạng thái Order/Table đã đồng bộ sau một lỗi trước đó. Không lưu expected version, payload hash hoặc kết quả lần thử vào bảng phụ. Client giữ ID khi mất phản hồi, không tự sinh key mới và gửi song song.
+
+Compensation chỉ trong request đang chạy khi biết chắc an toàn, chưa có invoice và không có insert/commit/request khác chưa rõ kết quả. Sau khi invoice tồn tại, không rollback thanh toán, không thu tiền lại. Process crash hoặc delayed request có thể cần đối soát thủ công; không có cơ chế tự động tiếp tục hoặc API xem tiến độ.
+
+## 4. Doanh thu và overflow
+
+Tính SUM/COUNT bằng giá trị chính xác, kiểm tra 0..9007199254740991 trước chuyển JavaScript number cho totalRevenue, cashRevenue, bankTransferRevenue, invoiceCount và tổng phân trang khi dùng. Riêng API doanh thu nếu bất kỳ trường số đầu ra vượt giới hạn trả HTTP 500 REVENUE_OVERFLOW. Thành công vẫn JSON integer; không chuyển contract sang chuỗi hoặc trả số làm tròn. Money tại Domain cũng kiểm tra tràn phép cộng/nhân.
+
+## 5. HTTP và error codes
+
 | Code | HTTP |
 |---|---:|
 | ACCOUNT_LOCKED | 403 |
 | CHECKOUT_IN_PROGRESS | 409 |
-| CHECKOUT_NOT_FOUND | 404 |
 | DEPENDENCY_UNAVAILABLE | 503 |
 | FORBIDDEN | 403 |
 | IDEMPOTENCY_KEY_REUSED | 409 |
@@ -44,15 +71,13 @@ Hợp đồng giao tiếp chính thức thuộc DUT-KTPM/infrastructure tại do
 | USER_NOT_FOUND | 404 |
 | VALIDATION_ERROR | 400 |
 | VERSION_CONFLICT | 409 |
+| REVENUE_OVERFLOW | 500 |
 
-## Nguồn tham khảo
-- https://www.rfc-editor.org/rfc/rfc9110.html
-- https://spec.openapis.org/oas/v3.0.3
-- https://docs.nestjs.com/openapi/introduction
 
-## Trạng thái hợp đồng
-UC-M05/FR-M06 đã loại khỏi Requirements/Use Cases; giữ nguyên mã còn lại. Markdown và YAML tại docs/api-doc/ là hợp đồng chính thức để phối hợp provider/consumer, chưa phải API đã triển khai hoặc kiểm thử. Không dùng ví dụ trong tài liệu kiến trúc để thay hợp đồng. Khi phát hiện Markdown/YAML khác nhau, ghi rõ và đồng bộ trước khi code, không tự chọn hành vi mới.
+Các code CHECKOUT_IN_PROGRESS/INVALID_CHECKOUT_ID phục vụ checkout lock vẫn giữ lại; không phải trạng thái tiến độ. IDEMPOTENCY_KEY_REUSED phục vụ xung đột định danh cơ bản của create/checkout. Xem OpenAPI theo service để biết code của từng endpoint.
 
-Các lựa chọn MVP cần nhóm xác nhận và giới hạn recovery được tập trung tại [API Contract README](README.md). Chính sách hiện được ghi trong contract được giữ nguyên trong đợt cập nhật tài liệu này; không coi việc thống nhất đường dẫn là xác nhận thay nhóm. Schema không thay thế validation nghiệp vụ.
+## 6. Giới hạn thiết kế
 
-DTO nội bộ của endpoint service cung cấp thuộc Presentation/dto/internal; DTO wire của service được gọi thuộc Infrastructure/external-dtos, gateway map sang Application DTO. Repository interfaces ở Domain; gateway interfaces ở Application/ports; DomainError ở Domain/errors, exception filters ở Presentation/filters. Không chia sẻ class DTO hoặc base entity xuyên repository.
+5 Neon Projects riêng, DATABASE_URL riêng qua TLS; TypeORM Migration, synchronize: false. Chỉ local transaction, optimistic/checkout lock, atomic update và constraint trong mỗi database. Không bảo đảm nhất quán tuyệt đối khi partial failure, process crash hoặc delayed request; không tự phục hồi sau restart. Không bổ sung bảng, tác vụ nền hay công nghệ mới để xử lý các trường hợp này.
+
+Đây là hợp đồng thiết kế; chưa có backend hoặc kết quả kiểm thử runtime. [README](README.md), [integration flows](integration_flows.md), [Data Consistency](../microservices-design/data_consistency.md) là các tài liệu liên quan.

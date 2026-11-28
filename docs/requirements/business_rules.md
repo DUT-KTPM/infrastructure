@@ -104,3 +104,5 @@ Công thức: `Total = Σ(UnitPrice_i × Quantity_i)`.
 | Cập nhật thời gian thực | Không yêu cầu; tải lại dữ liệu hoặc polling API khi cần. |
 
 Cơ chế bảo đảm nhất quán khi có yêu cầu đồng thời/lỗi liên service tuân theo [Data Consistency](../microservices-design/data_consistency.md) và [API Contract](../api-doc/README.md); xem thêm [Non-functional Requirements](non_functional_requirements.md). Các BR và mã BR giữ nguyên; Product được gọi thống nhất là sản phẩm.
+
+Các postcondition liên service mô tả luồng thành công. MVP không bảo đảm tự động phục hồi hoặc nhất quán tuyệt đối khi partial failure, process crash, delayed request; các trường hợp này có thể cần đối soát thủ công theo NFR-R04. Không thay đổi bất biến giá, trạng thái, quyền hay invoice.

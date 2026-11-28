@@ -1,99 +1,108 @@
-# CSMS — Integration flows
+# CSMS — Integration flows (REST đồng bộ)
 
-## 1. Tạo đơn (UC-O01)
+## 1. Tạo đơn — UC-O01
+
 ```mermaid
 sequenceDiagram
- participant F as Frontend
- participant O as Order
- participant T as Table
- participant D as order_db
- F->>O: POST /api/orders + key
- O->>D: PENDING + stable orderId + actor/payload
- O->>T: occupy(tableId,orderId)
- T-->>O: OCCUPIED
- O->>D: TABLE_OCCUPIED; save OPEN + ORDER_SAVED atomically
- O->>D: COMPLETED
- O-->>F: 201 Order
+  participant F as Frontend
+  participant O as Order
+  participant D as order_db
+  participant T as Table
+  F->>O: POST /api/orders {orderId, tableId}
+  O->>D: Find by stable orderId
+  alt Order đã tồn tại
+    O->>O: Verify tableId/staffId
+    O-->>F: 200 Order hiện tại hoặc 409 khác dữ liệu
+  else Order chưa tồn tại
+    O->>T: occupy(tableId, orderId)
+    T-->>O: OCCUPIED đúng owner
+    O->>D: INSERT OPEN trong local transaction
+    O-->>F: 201 Order
+  end
 ```
-Nếu timeout occupy: đọc trạng thái bàn hoặc retry cùng orderId; không tạo orderId mới. Nếu chắc chắn không thể lưu order, chỉ compensate sau khi đã ngăn mọi worker của operation đó tiếp tục tạo đơn; release đúng owner. Nếu chưa rõ commit, đối soát order_db trước. 202 chứa operationId/orderId/progress/order nullable; client retry cùng key để lấy kết quả. FAILED chỉ khi xác định không còn side effect cần xử lý. Không tái occupy sau khi operation đã kết thúc hoặc đã bù trừ.
 
-## 2. Thêm/sửa/xóa món (UC-O02)
+PK orderId và partial unique OPEN/table bảo vệ dữ liệu cục bộ. Nếu insert chắc chắn thất bại và không còn yêu cầu cạnh tranh chưa rõ kết quả, có thể release đúng owner. Nếu timeout/commit chưa rõ, không tự bù trừ; dùng cùng ID để đọc lại hoặc đối soát thủ công. Retry Order đã PAID/CANCELLED không occupy lại. Không hứa chống mọi request đến trễ.
+
+## 2. Chỉnh sửa món — UC-O02
+
 ```mermaid
 sequenceDiagram
- participant F as Frontend
- participant O as Order
- participant M as Menu
- participant D as order_db
- F->>O: POST items + expectedVersion
- O->>D: Load aggregate
- O->>M: GET /internal/products/id
- M-->>O: name, sellingPrice, status
- O->>O: State + checkout + quantity + price validation
- O->>D: CAS version + item changes in local transaction
- O-->>F: 200 updated Order
+  participant F as Frontend
+  participant O as Order
+  participant M as Menu
+  participant D as order_db
+  F->>O: Add/update item + expectedVersion
+  O->>D: Read Aggregate
+  O->>M: Product hiện tại nếu thêm/tăng số lượng
+  M-->>O: Tên, giá, trạng thái bán
+  O->>O: Check State / checkout lock / Money
+  O->>D: CAS version + items trong local transaction
+  O-->>F: 200 Order hoặc lỗi
 ```
-Menu unavailable: 503, không ghi thay đổi. Product UNAVAILABLE: 409. Tăng lượng nếu đổi giá: 409 PRODUCT_PRICE_CHANGED; dùng POST add với giá hiện tại. Giảm/xóa không cần Menu. Version conflict: rollback, đọc lại; không auto retry bằng version mới. Snapshot chỉ phản ánh giá/trạng thái tại thời điểm đọc Menu, không bảo đảm transaction xuyên service.
 
-## 3. Hủy đơn (UC-O04)
+Giảm/xóa không cần lấy giá mới. Tăng lượng khi giá đã đổi trả 409 PRODUCT_PRICE_CHANGED, dùng Add Item để ghi phần tăng theo giá hiện tại. Snapshot cũ giữ nguyên. VERSION_CONFLICT phải đọc lại, không tự retry mutation bằng version mới; không giữ DB transaction qua HTTP.
+
+## 3. Hủy — UC-O04
+
 ```mermaid
 sequenceDiagram
- participant F as Frontend
- participant O as Order
- participant D as order_db
- participant T as Table
- F->>O: POST cancel + key + expectedVersion
- O->>D: PENDING; CAS CANCELLED + ORDER_SAVED atomically
- O->>T: release(tableId,orderId)
- T-->>O: released or no longer owner
- O->>D: COMPLETED
- O-->>F: 200 Order
+  participant F as Frontend
+  participant O as Order
+  participant D as order_db
+  participant T as Table
+  F->>O: POST cancel + expectedVersion
+  O->>D: CAS CANCELLED trong local transaction
+  O->>T: release(tableId, orderId)
+  alt Thành công hoặc không còn owner
+    T-->>O: 200 released true/false
+    O-->>F: 200 Order
+  else Table lỗi
+    O-->>F: 503, Order vẫn CANCELLED, cần đối soát
+  end
 ```
-Nếu release lỗi: Order vẫn CANCELLED, trả 202, retry/recovery tiếp tục release, không rollback về OPEN. Bàn đã không thuộc order cũ là kết quả an toàn; không sửa bàn mới. Retry cùng key trước kiểm tra version.
 
-## 4. Thanh toán (UC-B02)
+Nếu Order đã CANCELLED, retry không tăng version và có thể release lại đúng owner; không cần key riêng, không rollback về OPEN. Một release cũ không được sửa bàn đang thuộc Order khác.
+
+## 4. Thanh toán — UC-B02
+
 ```mermaid
 sequenceDiagram
- participant F as Frontend
- participant B as Billing
- participant O as Order
- participant D as billing_db
- participant T as Table
- F->>B: GET preview
- B->>O: GET internal order
- O-->>B: snapshot + version
- B-->>F: preview
- F->>B: POST checkout + key + expected total/version
- B->>D: PENDING
- B->>O: prepare-checkout
- O-->>B: locked snapshot
- B->>D: ORDER_LOCKED
- B->>B: Verify expectedTotal
- B->>D: Invoice + INVOICE_CREATED in one transaction
- B->>O: mark-paid(checkoutId)
- B->>D: ORDER_PAID
- B->>T: release(tableId,orderId)
- B->>D: TABLE_RELEASED then COMPLETED
- B-->>F: 201 invoice
+  participant F as Frontend
+  participant B as Billing
+  participant D as billing_db
+  participant O as Order
+  participant T as Table
+  F->>B: Preview
+  B->>O: Read Order OPEN nonempty
+  O-->>B: Snapshot + version
+  B-->>F: Preview
+  F->>B: Confirm payment + checkoutId + expected total/version
+  B->>D: Find invoice by checkout_id
+  alt Invoice cùng key đã có
+    B->>B: Match orderId/staffId/paymentMethod/expectedTotal
+    B-->>F: 200 Invoice hoặc 409 key khác dữ liệu
+  else Chưa có invoice
+    B->>O: prepare-checkout(checkoutId, expectedVersion)
+    O-->>B: Locked snapshot
+    B->>B: Verify expectedTotal
+    B->>D: INSERT invoice, UNIQUE checkout_id/order_id
+    D-->>B: Commit
+    B->>O: mark-paid(checkoutId)
+    O-->>B: PAID
+    B->>T: release(tableId, orderId)
+    T-->>B: 200
+    B-->>F: 201 Invoice
+  end
 ```
-Checkout key là checkoutId. Nếu đã có hóa đơn, tuyệt đối không tạo hóa đơn lần nữa, không abort, không yêu cầu thu tiền lại. Retry mark-paid cùng checkoutId không tăng version. Nếu mất response sau ghi hóa đơn, đọc billing_db và tiến độ; trả 202 nếu chưa hoàn thành, poll GET /api/billing/checkouts/{id}. Replay hoàn thành trả 200 cùng invoice. Nếu version/total sai trước ghi hóa đơn, trả 409 sau khi abort an toàn; cần ngăn worker khác ghi hóa đơn của checkout đó trước khi mở khóa. Nếu không chắc kết quả thì giữ khóa và đối soát. Thanh toán thủ công: nếu đã nhận tiền ngoài hệ thống nhưng không thể ghi nhận, nhân viên phải đối soát thủ công; không tự thu thêm hoặc tự hoàn tiền. Invoice đã ghi nhận được tính vào doanh thu kể cả khi release đang retry.
 
-## 5. Recovery và concurrency
-- Mỗi bước local atomic; không giữ transaction DB trong lúc HTTP call. Durable progress, retry có backoff, bounded timeout; việc tiếp tục/đối soát sau restart là bắt buộc. Cách chạy recovery (thủ công/định kỳ) và cơ chế claim cụ thể cần nhóm chốt trước khi triển khai; không cần broker. Claim/serialize worker theo operation ID (có thể dùng lock ngắn + lease/fencing với migration bổ sung nếu cần); không coi đọc progress đơn thuần là bảo đảm độc quyền. Cần chốt cơ chế claim trước khi code, tránh race giữa compensate/abort và commit. Schema hiện tại chưa có cột lease; không tự thêm ngoài migration đã duyệt.
-- Table occupy chỉ AVAILABLE, cùng owner retry 200; release chỉ matching owner, khác owner no-op. Occupy retry cũ sau release có thể chiếm lại bàn nếu caller không được bảo vệ; không phát lại operation đã kết thúc, cần kiểm thử stale request/reconciliation và nếu cần bổ sung fencing/tombstone tại Table trước khi production. Đây là giới hạn thiết kế hiện tại, không tuyên bố exactly-once.
-- Order CAS version và item updates cùng local transaction. Rehydrate từ status; State Pattern bảo vệ hành vi, không thay thế CAS.
-- Billing unique order_id và partial unique active checkout. Abort chỉ khi không có invoice và checkout đã bị ngăn ghi invoice; retry abort không chạm checkout khác. Cần quy định kết quả retry sau abort: nếu đã ABORTED, trả conflict/tiến độ ABORTED, không khởi động lại cùng key. Không tự unlock timeout.
-- Không cross-service FK; actor từ JWT đã xác thực. GET auth-status cho tất cả public protected routes (User tự kiểm tra local). Internal ACL riêng.
+Invoice replay được kiểm tra trước version preview cũ, không mark-paid/release lại. Nếu mark-paid/release lỗi sau invoice commit, trả 503 DEPENDENCY_UNAVAILABLE với details.paymentRecorded=true, invoiceId/orderId/checkoutId, manualReconciliationRequired=true. Không thu tiền lại, không xóa invoice. Replay sau đó chỉ xác nhận invoice đã lưu, không cam kết hoàn tất đồng bộ Order/Table.
 
-## 6. Integration tests tối thiểu
-1. Hai create cùng bàn: tối đa một OPEN; cùng key chỉ một orderId.
-2. Timeout sau occupy; restart phục hồi hoặc bù trừ đúng owner.
-3. Hai nhân viên cùng version: một thành công, một 409; không mất item.
-4. Giá đổi/UNAVAILABLE; snapshot cũ không đổi, tăng số lượng dùng giá mới.
-5. Checkout empty, version sai, total sai, khóa bởi checkout khác.
-6. Retry checkout sau invoice commit; một invoice, không thu tiền lần hai.
-7. Timeout mark-paid/release; tiếp tục đúng tiến độ; stale release không ảnh hưởng bàn mới.
-8. Race abort/record invoice và compensate/create, stale occupy; không mở khóa/chiếm bàn sai.
-9. STAFF gọi manager API, frontend gọi internal, token sai, account locked đều bị từ chối.
-10. Doanh thu theo ngày Việt Nam, không tính đơn CANCELLED.
+Nếu total/version sai trước insert, compensation abort chỉ khi xác định chắc chắn an toàn và không còn insert/commit hoặc request khác chưa rõ kết quả. Nếu process crash, timeout commit hoặc delayed request, dừng việc suy đoán và đối soát thủ công. Không có API xem tiến độ hoặc tự tiếp tục sau restart.
 
-Các flow là thiết kế, chưa chạy trên Neon hoặc backend thực tế.
+## 5. Doanh thu
+
+Billing truy vấn invoices theo khoảng ngày Việt Nam, tính SUM/COUNT chính xác, kiểm tra giới hạn trước chuyển sang JavaScript number. Thành công trả JSON integer; vượt giới hạn trả 500 REVENUE_OVERFLOW, không trả chuỗi/làm tròn. Invoice đã ghi nhận tiền vẫn tính doanh thu dù Order/Table cần đối soát.
+
+## 6. Kiểm thử khi triển khai
+
+Tạo đơn cùng ID; hai đơn OPEN cùng bàn; CAS conflict; giá thay đổi; empty checkout; invoice unique theo orderId/checkoutId; retry không thu lần hai; release đúng owner; lỗi sau invoice commit trả thông tin đối soát; logout/password/pagination và phân quyền; revenue overflow. Không đặt tiêu chí tự động phục hồi sau crash hoặc chống mọi delayed request. Các sơ đồ chưa phải hệ thống đã chạy.

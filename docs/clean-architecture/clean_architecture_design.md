@@ -41,7 +41,7 @@ Không có Domain BaseEntity, kể cả class chỉ chứa id/timestamps. `BaseO
 | Xác nhận món còn bán, lấy giá hiện tại | Application gọi IMenuGateway, Infrastructure thực hiện HTTP |
 | Username duy nhất, một invoice/order | Application kiểm tra khi phù hợp; DB constraint bảo vệ đồng thời |
 | Chiếm/giải phóng bàn đúng Order ID | Domain Table + atomic persistence |
-| Điều phối thanh toán liên service, retry, tiến độ | Application + Infrastructure |
+| Điều phối REST thanh toán, idempotency cơ bản | Application + Infrastructure |
 | Kiểm tra định dạng JSON, chuyển lỗi sang HTTP | Presentation |
 | Kiểm tra quyền của actor | Guard và Application khi nghiệp vụ yêu cầu; không tin role do client gửi |
 
@@ -157,10 +157,10 @@ Chọn tách Domain Entity/ORM Entity cho cả năm service, nhưng mapper đơn
 | User | User, Role, AccountStatus, IUserRepository | Login, Logout, Create/Update/LockUser; IPasswordHasher, ITokenProvider | PostgresUserRepository, BcryptPasswordHasher, JwtTokenProvider | AuthController, UserController |
 | Menu | Product, ProductCategory (DRINK/CAKE/SNACK), ProductStatus, IProductRepository | Create/UpdateProduct, ChangeProductStatus | PostgresProductRepository, ProductMapper | ProductController, InternalProductController |
 | Table | Table, TableStatus, ITableRepository | Create/UpdateTable, Activate/DeactivateTable, Occupy/ReleaseTable | PostgresTableRepository, atomic updates | TableController, InternalTableController |
-| Order | Order, OrderItem, Money, OrderState, IOrderRepository | CreateOrder, Add/Update/RemoveItem, CancelOrder, Prepare/AbortCheckout, MarkOrderPaid, query use cases | PostgresOrderRepository, HttpMenuGateway, HttpTableGateway, persistence tiến độ | OrderController, InternalOrderController |
-| Billing | Invoice, Money, InvoiceItemSnapshot, PaymentMethod, IInvoiceRepository | PreviewCheckout, Checkout, GetInvoice, GetDailyRevenue, CheckoutProcess | PostgresInvoiceRepository, HttpOrderGateway, HttpTableGateway, persistence tiến độ | BillingController, InvoiceController |
+| Order | Order, OrderItem, Money, OrderState, IOrderRepository | CreateOrder, Add/Update/RemoveItem, CancelOrder, Prepare/AbortCheckout, MarkOrderPaid, query use cases | PostgresOrderRepository, HttpMenuGateway, HttpTableGateway | OrderController, InternalOrderController |
+| Billing | Invoice, Money, InvoiceItemSnapshot, PaymentMethod, IInvoiceRepository | PreviewCheckout, Checkout, GetInvoice, GetDailyRevenue | PostgresInvoiceRepository, HttpOrderGateway, HttpTableGateway | BillingController, InvoiceController |
 
-Danh sách trên là thành phần tiêu biểu, không thay thế đầy đủ FR/UC. Các service bảo vệ endpoint cần adapter/port xác thực thích hợp. CheckoutProcess là trạng thái điều phối kỹ thuật của Application, không thêm trạng thái nghiệp vụ Order thứ tư.
+Danh sách trên là thành phần tiêu biểu, không thay thế đầy đủ FR/UC. Các service bảo vệ endpoint cần adapter/port xác thực thích hợp. Checkout Use Case chỉ điều phối REST đồng bộ; không có model lưu tiến độ hoặc tự tiếp tục sau restart. Trạng thái nghiệp vụ Order vẫn chỉ OPEN/PAID/CANCELLED.
 
 ## 7. Sequence Diagram — UC-O02 thêm món
 
@@ -198,6 +198,8 @@ sequenceDiagram
 
 Sơ đồ happy path; xử lý lỗi và concurrency theo Data Consistency. Repository/Gateway cụ thể xuất hiện ở runtime nhưng Use Case chỉ import interface. Không giữ transaction DB mở qua HTTP.
 
+Idempotency tạo Order dựa orders.id ổn định; thanh toán dựa invoices.checkout_id UNIQUE và UNIQUE(order_id). Billing không lưu request hoặc trạng thái thực thi riêng; error.details chỉ mô tả kết quả đã biết của request lỗi. Doanh thu giữ JSON integer, kiểm tra tổng chính xác trước Number conversion; overflow được map thành 500 REVENUE_OVERFLOW tại Presentation. Không tự phục hồi sau crash; partial failure/delayed request có thể cần đối soát thủ công.
+
 ## 8. Kiểm thử và tiêu chí nghiệm thu
 
 | Loại | Mục tiêu |
@@ -205,7 +207,7 @@ Sơ đồ happy path; xử lý lỗi và concurrency theo Data Consistency. Repo
 | Domain unit | Money hợp lệ; đơn PAID/CANCELLED không sửa; đơn rỗng không checkout; Table OCCUPIED không deactivate; invoice bất biến |
 | Application unit | Dùng fake repository/gateway; kiểm tra điều phối, sản phẩm ngừng bán, lỗi từ adapter |
 | Integration | Mapper round-trip; transaction; unique constraints; atomic occupy/release; optimistic locking; auth adapter |
-| E2E | Tạo đơn đồng thời, checkout lặp, lỗi một phần, retry/đối soát, phân quyền hai role |
+| E2E | Tạo đơn đồng thời, checkout lặp, lỗi một phần được thông báo để đối soát thủ công, phân quyền hai role |
 
 Không cần Docker/DB thật cho Domain unit test. Không dùng unit test để khẳng định đã xử lý đầy đủ distributed consistency. Không công bố test pass nếu chưa thực chạy.
 

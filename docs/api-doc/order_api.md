@@ -1,10 +1,10 @@
 # CSMS — Order API Contract
 
-Port `3004` · Database `order_db` · Neon `csms-order`. Đọc [quy ước chung](api_conventions.md) và [luồng tích hợp](integration_flows.md).
+Đọc [quy ước chung](api_conventions.md), [luồng tích hợp](integration_flows.md) và [OpenAPI chính thức](openapi/order.openapi.yaml). REST đồng bộ; hợp đồng MVP cho đồ án 7 ngày, chưa triển khai backend.
 
-| Method | Endpoint | Quyền | Thành công |
+| Method | Endpoint | Quyền | HTTP thành công |
 |---|---|---|---|
-| POST | `/api/orders` | STAFF | 201 |
+| POST | `/api/orders` | STAFF | 200, 201 |
 | GET | `/api/orders` | MANAGER, STAFF | 200 |
 | GET | `/api/orders/active` | MANAGER, STAFF | 200 |
 | GET | `/api/orders/{id}` | MANAGER, STAFF | 200 |
@@ -17,112 +17,248 @@ Port `3004` · Database `order_db` · Neon `csms-order`. Đọc [quy ước chun
 | POST | `/internal/orders/{id}/mark-paid` | billing | 200 |
 | POST | `/internal/orders/{id}/abort-checkout` | billing | 200 |
 
-
 ## POST `/api/orders`
 
-**Quyền:** STAFF. Tạo OPEN rỗng; actor từ JWT; lưu operation trước occupy; cùng key/actor/body trả cùng orderId.
+**Quyền:** STAFF. Tạo Order OPEN rỗng bằng orderId UUID do client giữ ổn định. Nếu ID đã tồn tại và tableId/staffId khớp, trả Order hiện tại (200), không occupy hoặc tạo lại; khác dữ liệu trả 409 IDEMPOTENCY_KEY_REUSED. staffId lấy từ JWT.
 
-**Thành công:** 201 / 202.
-
-**Parameters**
-
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `Idempotency-Key` | header | Có | string uuid |
-
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   tableId:
     type: string
     format: uuid
+  orderId:
+    type: string
+    format: uuid
 required:
-- tableId
+  - orderId
+  - tableId
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Idempotent replay: Order hiện tại, kể cả PAID/CANCELLED; không tạo lại.
 
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Response bổ sung**
+- **201**: Success
 
 ```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
+```
 
-202:
-  type: object
-  properties:
-    operationId: &id001
-      type: string
-      format: uuid
-    orderId: *id001
-    progress:
-      type: string
-    order:
-      type: object
-      properties:
-        id: *id001
-        tableId: *id001
-        staffId: *id001
-        status:
-          type: string
-          enum:
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: TABLE_NOT_FOUND
+
+- **409**: IDEMPOTENCY_KEY_REUSED, TABLE_INACTIVE, TABLE_OCCUPIED
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE; kết quả chưa rõ hoặc chiếm bàn/lưu Order chỉ thành công một phần. Dùng cùng orderId; có thể cần đối soát thủ công.
+
+## GET `/api/orders`
+
+**Quyền:** MANAGER, STAFF. Lịch sử; sắp xếp createdAt giảm dần, id làm tie-breaker.
+
+**Parameters**
+
+```yaml
+- name: tableId
+  in: query
+  required: false
+  schema:
+    type: string
+    format: uuid
+- name: status
+  in: query
+  required: false
+  schema:
+    type: string
+    enum:
+      - OPEN
+      - PAID
+      - CANCELLED
+- name: page
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 2147483647
+    default: 1
+- name: limit
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
+```
+
+**Responses**
+
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: array
+    items:
+      $ref: "#/components/schemas/Order"
+  meta:
+    type: object
+    properties:
+      page:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      total:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+    required:
+      - page
+      - limit
+      - total
+    additionalProperties: false
+required:
+  - data
+  - meta
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
+
+## GET `/api/orders/active`
+
+**Quyền:** MANAGER, STAFF. Đơn OPEN theo bàn; data:null nếu không có.
+
+**Parameters**
+
+```yaml
+- name: tableId
+  in: query
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
+
+**Responses**
+
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+      tableId:
+        type: string
+        format: uuid
+      staffId:
+        type: string
+        format: uuid
+      status:
+        type: string
+        enum:
           - OPEN
           - PAID
           - CANCELLED
-        version:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        isCheckingOut:
-          type: boolean
+      version:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      isCheckingOut:
+        type: boolean
+      items:
+        type: array
         items:
-          type: array
-          items:
-            type: object
-            properties:
-              id: *id001
-              productId: *id001
-              productName:
-                type: string
-              unitPrice: &id002
-                type: integer
-                minimum: 1
-                maximum: 9007199254740991
-              quantity:
-                type: integer
-                minimum: 1
-                maximum: 2147483647
-              subtotal: *id002
-            required:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            productId:
+              type: string
+              format: uuid
+            productName:
+              type: string
+            unitPrice:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+            quantity:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+            subtotal:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+          required:
             - id
             - productId
             - productName
             - unitPrice
             - quantity
             - subtotal
-            additionalProperties: false
-        totalAmount:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        createdAt: &id003
-          type: string
-          format: date-time
-        updatedAt: *id003
-        closedAt:
-          type: string
-          format: date-time
-          nullable: true
-      required:
+          additionalProperties: false
+      totalAmount:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+      closedAt:
+        type: string
+        format: date-time
+        nullable: true
+    required:
       - id
       - tableId
       - staffId
@@ -134,180 +270,82 @@ $ref: '#/components/schemas/Order'
       - createdAt
       - updatedAt
       - closedAt
-      additionalProperties: false
-      nullable: true
-  required:
-  - operationId
-  - orderId
-  - progress
-  - order
-  additionalProperties: false
-
-```
-
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `IDEMPOTENCY_KEY_REUSED` (409), `INTERNAL_SERVER_ERROR` (500), `TABLE_INACTIVE` (409), `TABLE_NOT_FOUND` (404), `TABLE_OCCUPIED` (409), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
-
-
-## GET `/api/orders`
-
-**Quyền:** MANAGER, STAFF. Lịch sử; sắp xếp createdAt giảm dần, id làm tie-breaker.
-
-**Thành công:** 200.
-
-**Parameters**
-
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `tableId` | query | Không | string uuid |
-| `status` | query | Không | string  |
-| `page` | query | Không | integer  |
-| `limit` | query | Không | integer  |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
-```yaml
-
-type: array
-items:
-  $ref: '#/components/schemas/Order'
-
-```
-
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
-
-
-## GET `/api/orders/active`
-
-**Quyền:** MANAGER, STAFF. Đơn OPEN theo bàn; data:null nếu không có.
-
-**Thành công:** 200.
-
-**Parameters**
-
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `tableId` | query | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
-```yaml
-
-type: object
-properties:
-  id: &id001
-    type: string
-    format: uuid
-  tableId: *id001
-  staffId: *id001
-  status:
-    type: string
-    enum:
-    - OPEN
-    - PAID
-    - CANCELLED
-  version:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  isCheckingOut:
-    type: boolean
-  items:
-    type: array
-    items:
-      type: object
-      properties:
-        id: *id001
-        productId: *id001
-        productName:
-          type: string
-        unitPrice: &id002
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        quantity:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        subtotal: *id002
-      required:
-      - id
-      - productId
-      - productName
-      - unitPrice
-      - quantity
-      - subtotal
-      additionalProperties: false
-  totalAmount:
-    type: integer
-    minimum: 0
-    maximum: 9007199254740991
-  createdAt: &id003
-    type: string
-    format: date-time
-  updatedAt: *id003
-  closedAt:
-    type: string
-    format: date-time
+    additionalProperties: false
     nullable: true
 required:
-- id
-- tableId
-- staffId
-- status
-- version
-- isCheckingOut
-- items
-- totalAmount
-- createdAt
-- updatedAt
-- closedAt
+  - data
 additionalProperties: false
-nullable: true
-
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/api/orders/{id}`
 
 **Quyền:** MANAGER, STAFF. Chi tiết đơn.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/orders/{id}/items`
 
 **Quyền:** STAFF. Thêm số lượng; lấy giá chính thức từ Menu; gộp cùng productId và unitPrice.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   productId:
@@ -322,41 +360,64 @@ properties:
     minimum: 1
     maximum: 2147483647
 required:
-- productId
-- quantity
-- expectedVersion
+  - productId
+  - quantity
+  - expectedVersion
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_NOT_FOUND` (404), `PRODUCT_NOT_FOUND` (404), `PRODUCT_UNAVAILABLE` (409), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND, PRODUCT_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, PRODUCT_UNAVAILABLE, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## PATCH `/api/orders/{id}/items/{itemId}`
 
 **Quyền:** STAFF. Quantity là số lượng tuyệt đối; giảm giữ giá; tăng phải kiểm tra Menu; giá đổi thì dùng Add Item.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-| `itemId` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+- name: itemId
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   quantity:
@@ -368,65 +429,113 @@ properties:
     minimum: 1
     maximum: 2147483647
 required:
-- quantity
-- expectedVersion
+  - quantity
+  - expectedVersion
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_ITEM_NOT_FOUND` (404), `ORDER_NOT_FOUND` (404), `PRODUCT_NOT_FOUND` (404), `PRODUCT_PRICE_CHANGED` (409), `PRODUCT_UNAVAILABLE` (409), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_ITEM_NOT_FOUND, ORDER_NOT_FOUND, PRODUCT_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, PRODUCT_PRICE_CHANGED, PRODUCT_UNAVAILABLE, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## DELETE `/api/orders/{id}/items/{itemId}`
 
 **Quyền:** STAFF. Xóa dòng món; đơn rỗng vẫn OPEN.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-| `itemId` | path | Có | string uuid |
-| `expectedVersion` | query | Có | integer  |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+- name: itemId
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+- name: expectedVersion
+  in: query
+  required: true
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 2147483647
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_ITEM_NOT_FOUND` (404), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_ITEM_NOT_FOUND, ORDER_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/orders/{id}/cancel`
 
-**Quyền:** STAFF. Lưu CANCELLED và tiến độ cùng transaction, sau đó release; retry cùng key không tăng version.
-
-**Thành công:** 200 / 202.
+**Quyền:** STAFF. Kiểm tra expectedVersion và checkout lock, lưu CANCELLED trong local transaction rồi release đúng owner. Nếu đã CANCELLED, trả Order hiện tại, có thể gọi lại release đúng owner; không tăng version. Không có Idempotency-Key hoặc bản ghi theo dõi thao tác.
 
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-| `Idempotency-Key` | header | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   expectedVersion:
@@ -434,89 +543,136 @@ properties:
     minimum: 1
     maximum: 2147483647
 required:
-- expectedVersion
+  - expectedVersion
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Order'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Order"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Response bổ sung**
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, ORDER_ALREADY_PAID, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE; Order có thể đã CANCELLED nhưng Table chưa được giải phóng. Đọc lại dữ liệu và đối soát thủ công, không mở lại đơn.
+
+## GET `/internal/orders/{id}`
+
+**Quyền:** billing. Đọc snapshot hiện tại cho Billing; gồm checkoutId nullable. Không trả tiến độ xử lý.
+
+**Parameters**
 
 ```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-202:
-  type: object
-  properties:
-    operationId: &id001
-      type: string
-      format: uuid
-    orderId: *id001
-    progress:
-      type: string
-    order:
-      type: object
-      properties:
-        id: *id001
-        tableId: *id001
-        staffId: *id001
-        status:
-          type: string
-          enum:
+**Responses**
+
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+      tableId:
+        type: string
+        format: uuid
+      staffId:
+        type: string
+        format: uuid
+      status:
+        type: string
+        enum:
           - OPEN
           - PAID
           - CANCELLED
-        version:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        isCheckingOut:
-          type: boolean
+      version:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      isCheckingOut:
+        type: boolean
+      items:
+        type: array
         items:
-          type: array
-          items:
-            type: object
-            properties:
-              id: *id001
-              productId: *id001
-              productName:
-                type: string
-              unitPrice: &id002
-                type: integer
-                minimum: 1
-                maximum: 9007199254740991
-              quantity:
-                type: integer
-                minimum: 1
-                maximum: 2147483647
-              subtotal: *id002
-            required:
+          type: object
+          properties:
+            id:
+              type: string
+              format: uuid
+            productId:
+              type: string
+              format: uuid
+            productName:
+              type: string
+            unitPrice:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+            quantity:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+            subtotal:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+          required:
             - id
             - productId
             - productName
             - unitPrice
             - quantity
             - subtotal
-            additionalProperties: false
-        totalAmount:
-          type: integer
-          minimum: 0
-          maximum: 9007199254740991
-        createdAt: &id003
-          type: string
-          format: date-time
-        updatedAt: *id003
-        closedAt:
-          type: string
-          format: date-time
-          nullable: true
-      required:
+          additionalProperties: false
+      totalAmount:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+      createdAt:
+        type: string
+        format: date-time
+      updatedAt:
+        type: string
+        format: date-time
+      closedAt:
+        type: string
+        format: date-time
+        nullable: true
+      checkoutId:
+        type: string
+        format: uuid
+        nullable: true
+    required:
       - id
       - tableId
       - staffId
@@ -528,133 +684,43 @@ $ref: '#/components/schemas/Order'
       - createdAt
       - updatedAt
       - closedAt
-      additionalProperties: false
-      nullable: true
-  required:
-  - operationId
-  - orderId
-  - progress
-  - order
-  additionalProperties: false
-
-```
-
-**Lỗi:** `ACCOUNT_LOCKED` (403), `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `IDEMPOTENCY_KEY_REUSED` (409), `INTERNAL_SERVER_ERROR` (500), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
-
-
-## GET `/internal/orders/{id}`
-
-**Quyền:** billing. Đọc snapshot cho preview/reconciliation; có checkoutId kỹ thuật.
-
-**Thành công:** 200.
-
-**Parameters**
-
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
-```yaml
-
-type: object
-properties:
-  id: &id001
-    type: string
-    format: uuid
-  tableId: *id001
-  staffId: *id001
-  status:
-    type: string
-    enum:
-    - OPEN
-    - PAID
-    - CANCELLED
-  version:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  isCheckingOut:
-    type: boolean
-  items:
-    type: array
-    items:
-      type: object
-      properties:
-        id: *id001
-        productId: *id001
-        productName:
-          type: string
-        unitPrice: &id002
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        quantity:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-        subtotal: *id002
-      required:
-      - id
-      - productId
-      - productName
-      - unitPrice
-      - quantity
-      - subtotal
-      additionalProperties: false
-  totalAmount:
-    type: integer
-    minimum: 0
-    maximum: 9007199254740991
-  createdAt: &id003
-    type: string
-    format: date-time
-  updatedAt: *id003
-  closedAt:
-    type: string
-    format: date-time
-    nullable: true
-  checkoutId:
-    type: string
-    format: uuid
-    nullable: true
+      - checkoutId
+    additionalProperties: false
 required:
-- id
-- tableId
-- staffId
-- status
-- version
-- isCheckingOut
-- items
-- totalAmount
-- createdAt
-- updatedAt
-- closedAt
-- checkoutId
+  - data
 additionalProperties: false
-
 ```
 
-**Lỗi:** `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/internal/orders/{id}/prepare-checkout`
 
 **Quyền:** billing. Khóa đơn OPEN không rỗng với version đúng; cùng checkoutId đang khóa trả snapshot trước khi kiểm tra version.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   checkoutId:
@@ -665,188 +731,248 @@ properties:
     minimum: 1
     maximum: 2147483647
 required:
-- checkoutId
-- expectedVersion
+  - checkoutId
+  - expectedVersion
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
 type: object
 properties:
-  orderId: &id001
-    type: string
-    format: uuid
-  tableId: *id001
-  checkoutId: *id001
-  status:
-    type: string
-    enum:
-    - OPEN
-  version:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  items:
-    type: array
-    items:
-      type: object
-      properties:
-        productName:
-          type: string
-        unitPrice: &id002
-          type: integer
-          minimum: 1
-          maximum: 9007199254740991
-        quantity:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-      required:
-      - productName
-      - unitPrice
-      - quantity
-      additionalProperties: false
-  totalAmount: *id002
+  data:
+    type: object
+    properties:
+      orderId:
+        type: string
+        format: uuid
+      tableId:
+        type: string
+        format: uuid
+      checkoutId:
+        type: string
+        format: uuid
+      status:
+        type: string
+        enum:
+          - OPEN
+      version:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      items:
+        type: array
+        items:
+          type: object
+          properties:
+            productName:
+              type: string
+            unitPrice:
+              type: integer
+              minimum: 1
+              maximum: 9007199254740991
+            quantity:
+              type: integer
+              minimum: 1
+              maximum: 2147483647
+          required:
+            - productName
+            - unitPrice
+            - quantity
+          additionalProperties: false
+      totalAmount:
+        type: integer
+        minimum: 1
+        maximum: 9007199254740991
+    required:
+      - orderId
+      - tableId
+      - checkoutId
+      - status
+      - version
+      - items
+      - totalAmount
+    additionalProperties: false
 required:
-- orderId
-- tableId
-- checkoutId
-- status
-- version
-- items
-- totalAmount
+  - data
 additionalProperties: false
-
 ```
 
-**Lỗi:** `CHECKOUT_IN_PROGRESS` (409), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `INVALID_CHECKOUT_ID` (409), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_IS_EMPTY` (422), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **409**: CHECKOUT_IN_PROGRESS, INVALID_CHECKOUT_ID, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, VERSION_CONFLICT
+
+- **422**: ORDER_IS_EMPTY
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/internal/orders/{id}/mark-paid`
 
 **Quyền:** billing. Chỉ khóa đúng checkoutId; PAID cùng ID trả thành công không đổi version/closedAt.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   checkoutId:
     type: string
     format: uuid
 required:
-- checkoutId
+  - checkoutId
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
 type: object
 properties:
-  orderId:
-    type: string
-    format: uuid
-  status:
-    type: string
-    enum:
-    - PAID
-  version:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  closedAt:
-    type: string
-    format: date-time
+  data:
+    type: object
+    properties:
+      orderId:
+        type: string
+        format: uuid
+      status:
+        type: string
+        enum:
+          - PAID
+      version:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      closedAt:
+        type: string
+        format: date-time
+    required:
+      - orderId
+      - status
+      - version
+      - closedAt
+    additionalProperties: false
 required:
-- orderId
-- status
-- version
-- closedAt
+  - data
 additionalProperties: false
-
 ```
 
-**Lỗi:** `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `INVALID_CHECKOUT_ID` (409), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **409**: INVALID_CHECKOUT_ID, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/internal/orders/{id}/abort-checkout`
 
-**Quyền:** billing. Chỉ trước khi ghi nhận hóa đơn; không mở khóa checkout khác; retry an toàn.
-
-**Thành công:** 200.
+**Quyền:** billing. Compensation trực tiếp: Billing chỉ gọi khi biết chắc chưa có invoice, không có insert/commit hoặc request thanh toán còn chưa rõ kết quả. Chỉ mở khóa đúng checkoutId; OPEN đã không có khóa trả 200 aborted=false, không tăng version. Không tự mở khóa khi timeout. Không lưu kết quả abort để chặn delayed request.
 
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   checkoutId:
     type: string
     format: uuid
 required:
-- checkoutId
+  - checkoutId
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
 type: object
 properties:
-  orderId:
-    type: string
-    format: uuid
-  aborted:
-    type: boolean
-  version:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  isCheckingOut:
-    type: boolean
+  data:
+    type: object
+    properties:
+      orderId:
+        type: string
+        format: uuid
+      aborted:
+        type: boolean
+      version:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      isCheckingOut:
+        type: boolean
+    required:
+      - orderId
+      - aborted
+      - version
+      - isCheckingOut
+    additionalProperties: false
 required:
-- orderId
-- aborted
-- version
-- isCheckingOut
+  - data
 additionalProperties: false
-
 ```
 
-**Lỗi:** `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `INVALID_CHECKOUT_ID` (409), `ORDER_ALREADY_CANCELLED` (409), `ORDER_ALREADY_PAID` (409), `ORDER_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400), `VERSION_CONFLICT` (409).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: ORDER_NOT_FOUND
+
+- **409**: INVALID_CHECKOUT_ID, ORDER_ALREADY_CANCELLED, ORDER_ALREADY_PAID, VERSION_CONFLICT
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## Schema giao tiếp của service
 
-Các `$ref` trỏ đến schema bên dưới hoặc OpenAPI cùng service. Schema wire không phải Domain Entity hoặc class DTO dùng chung xuyên repository. Request/response/internal API DTO của provider thuộc Presentation; DTO của consumer khi gọi service ngoài thuộc Infrastructure/external-dtos, được gateway map sang Application input/output.
+Request/response và internal API DTO do service cung cấp thuộc Presentation; DTO của service ngoài được gọi thuộc Infrastructure/external-dtos. Không chia sẻ class Domain/DTO xuyên repository.
 
 ```yaml
-
 ErrorResponse:
   type: object
   properties:
@@ -862,27 +988,31 @@ ErrorResponse:
           nullable: true
           additionalProperties: true
       required:
-      - code
-      - message
-      - details
+        - code
+        - message
+        - details
       additionalProperties: false
   required:
-  - error
+    - error
   additionalProperties: false
 Order:
   type: object
   properties:
-    id: &id001
+    id:
       type: string
       format: uuid
-    tableId: *id001
-    staffId: *id001
+    tableId:
+      type: string
+      format: uuid
+    staffId:
+      type: string
+      format: uuid
     status:
       type: string
       enum:
-      - OPEN
-      - PAID
-      - CANCELLED
+        - OPEN
+        - PAID
+        - CANCELLED
     version:
       type: integer
       minimum: 1
@@ -894,11 +1024,15 @@ Order:
       items:
         type: object
         properties:
-          id: *id001
-          productId: *id001
+          id:
+            type: string
+            format: uuid
+          productId:
+            type: string
+            format: uuid
           productName:
             type: string
-          unitPrice: &id002
+          unitPrice:
             type: integer
             minimum: 1
             maximum: 9007199254740991
@@ -906,41 +1040,43 @@ Order:
             type: integer
             minimum: 1
             maximum: 2147483647
-          subtotal: *id002
+          subtotal:
+            type: integer
+            minimum: 1
+            maximum: 9007199254740991
         required:
-        - id
-        - productId
-        - productName
-        - unitPrice
-        - quantity
-        - subtotal
+          - id
+          - productId
+          - productName
+          - unitPrice
+          - quantity
+          - subtotal
         additionalProperties: false
     totalAmount:
       type: integer
       minimum: 0
       maximum: 9007199254740991
-    createdAt: &id003
+    createdAt:
       type: string
       format: date-time
-    updatedAt: *id003
+    updatedAt:
+      type: string
+      format: date-time
     closedAt:
       type: string
       format: date-time
       nullable: true
   required:
-  - id
-  - tableId
-  - staffId
-  - status
-  - version
-  - isCheckingOut
-  - items
-  - totalAmount
-  - createdAt
-  - updatedAt
-  - closedAt
+    - id
+    - tableId
+    - staffId
+    - status
+    - version
+    - isCheckingOut
+    - items
+    - totalAmount
+    - createdAt
+    - updatedAt
+    - closedAt
   additionalProperties: false
-
 ```
-
-Đặc tả đầy đủ: [OpenAPI](openapi/order.openapi.yaml).

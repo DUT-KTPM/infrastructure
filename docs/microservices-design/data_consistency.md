@@ -1,112 +1,82 @@
-# CSMS — Data Consistency
+# CSMS — Data Consistency (MVP 7 ngày)
 
-## 1. Vấn đề và phạm vi
+## 1. Phạm vi
 
-Database per Service khiến thao tác nghiệp vụ trên nhiều service không nằm trong một transaction SQL cục bộ. Ví dụ hóa đơn đã lưu ở billing_db, Order đã PAID nhưng Table chưa được giải phóng. Không thể rollback database của service khác bằng transaction của Billing.
+Mục tiêu là minh họa Microservices, DDD, Clean Architecture và State Pattern. Giữ local transaction, Optimistic Locking, checkout lock, ràng buộc duy nhất, atomic update và idempotency cơ bản. Billing điều phối trực tiếp bằng synchronous REST. Không có transaction SQL xuyên database, không cam kết exactly-once hoặc nhất quán tuyệt đối khi partial failure, process crash, delayed request.
 
-Chọn local transaction, atomic update, idempotency, retry có kiểm soát và compensation khi phù hợp. Vận dụng tư tưởng Saga [1–2], không triển khai Saga Framework, broker hoặc distributed transaction coordinator. Mục tiêu là phục hồi nhất quán sau lỗi, không cam kết ACID toàn hệ thống.
-
-Tham chiếu BR-T02–T06, BR-O02–O09, BR-B01–B07 và NFR-R01–R04. Trạng thái nghiệp vụ Order vẫn chỉ OPEN, PAID, CANCELLED; trạng thái tiến độ xử lý kỹ thuật không phải trạng thái của State Pattern.
+Không có cơ chế tự động phục hồi sau crash, tác vụ chạy nền hoặc lưu tiến độ thực hiện. Lỗi không xác định có thể cần đối soát thủ công từ dữ liệu hiện có; không thêm bảng hoặc API phục hồi. Business Rules vẫn là điều kiện của luồng thành công; giới hạn lỗi liên service được công bố ở NFR-R04.
 
 ## 2. Tạo đơn — UC-O01
 
-Hai Staff có thể cùng chọn một bàn AVAILABLE. Table Service phải chiếm dụng bàn bằng thao tác nguyên tử, không chỉ đọc rồi cập nhật vô điều kiện.
+1. Client sinh UUID `orderId` một lần và giữ nguyên khi gửi lại `POST /api/orders` với `{orderId, tableId}`. `staffId` lấy từ JWT.
+2. Order kiểm tra ID trước khi gọi Table. Nếu đơn đã tồn tại, so khớp tableId/staffId; cùng yêu cầu trả `200` với Order hiện tại, kể cả PAID/CANCELLED, không tạo hoặc chiếm bàn lại. Khác dữ liệu trả `409 IDEMPOTENCY_KEY_REUSED`, không lộ dữ liệu của actor khác.
+3. Nếu chưa tồn tại, gọi Table occupy với cùng orderId. Table dùng atomic conditional update từ AVAILABLE sang OCCUPIED; retry cùng owner trả thành công.
+4. Lưu Order OPEN bằng local transaction. PK orders.id và partial unique index trên orders(table_id) WHERE status='OPEN' bảo vệ không tạo trùng. Thành công lần đầu trả `201`. Nếu insert đụng PK, đọc lại để xử lý replay; không ghi đè đơn cũ.
+5. Chỉ release để compensation khi chắc chắn insert đã rollback, không có Order hợp lệ và không có yêu cầu đang bay/đồng thời có thể ghi thành công. Không suy diễn từ timeout rằng DB chưa commit. Nếu không đủ chắc chắn, giữ dữ liệu và đối soát thủ công.
 
-```sql
--- Minh họa, chưa phải schema chính thức
-UPDATE tables
-SET status = 'OCCUPIED', current_order_id = :orderId
-WHERE id = :tableId AND status = 'AVAILABLE';
-```
+Chỉ gửi lại tuần tự cùng orderId, không tự sinh ID mới khi mất phản hồi. Không bảo đảm chống mọi race của request trễ hoặc hai request cùng ID nhưng payload khác nhau trước khi Order được lưu; đây là giới hạn MVP, không bổ sung bảng theo dõi thao tác.
 
-Nếu cập nhật một dòng thì thành công; nếu không, kiểm tra bàn hiện đang thuộc chính Order ID đó (retry hợp lệ), hay bàn không tồn tại/không khả dụng (từ chối). Đồng thời Order DB nên bảo vệ tối đa một đơn OPEN trên mỗi bàn bằng constraint phù hợp (ví dụ unique partial index khi thiết kế PostgreSQL).
+## 3. Chỉnh sửa và hủy đơn
 
-1. Order nhận request ID ổn định, xác định Order ID và lưu thông tin xử lý đủ để phục hồi.
-2. Gọi Table chiếm dụng bàn với Order ID.
-3. Khi thành công, lưu đơn OPEN bằng transaction cục bộ; trả kết quả.
-4. Nếu chắc chắn việc lưu thất bại và không tiếp tục tạo đơn, giải phóng bàn đúng Order ID (compensation).
-5. Nếu timeout hoặc không biết đã commit chưa, kiểm tra lại trước khi bù trừ. Nếu tiến trình chết giữa hai bước, dựa vào tiến độ đã lưu để tiếp tục hoặc đối soát; không tự giải phóng một bàn đang có đơn hợp lệ.
+- Chỉ OPEN và không bị checkout lock được chỉnh sửa/hủy. Order dùng expectedVersion và compare-and-swap; cập nhật Order cùng OrderItems trong local transaction, rollback toàn bộ nếu version không khớp. Retry no-op không tăng version.
+- Thêm sản phẩm phải kiểm tra Menu và lưu snapshot tên/giá. Tăng số lượng khi giá đổi trả PRODUCT_PRICE_CHANGED, yêu cầu dùng Add Item với giá mới; giảm số lượng giữ đơn giá cũ. Không giữ DB transaction trong lúc gọi HTTP.
+- Hủy: lưu CANCELLED bằng local transaction, sau đó gọi release(tableId, orderId) trực tiếp. Nếu đã CANCELLED, retry trả đơn hiện tại và có thể gọi lại release đúng owner; không chuyển về OPEN, không ghi doanh thu. Không dùng Idempotency-Key riêng cho hủy.
+- Nếu Table lỗi sau khi hủy, trả lỗi DEPENDENCY_UNAVAILABLE với details.orderId và manualReconciliationRequired=true; dữ liệu Order vẫn CANCELLED. Không có phản hồi accepted/chờ xử lý hoặc tự tiếp tục sau restart.
 
-## 3. Chỉnh sửa đơn — UC-O02
+## 4. Thanh toán — UC-B02
 
-- Chỉ OPEN và không khóa checkout được phép thêm, sửa, xóa món.
-- Menu xác nhận thông tin sản phẩm hiện tại khi thêm món; Order lưu snapshot tên và đơn giá. Không cập nhật hồi tố theo Menu.
-- Số lượng là số nguyên dương; xóa món là thao tác riêng.
-- Kiểm tra trạng thái và phiên bản trong transaction cập nhật Order để tránh race condition với hủy hoặc thanh toán. Có thể dùng optimistic locking hoặc khóa dòng trong DB, không giữ transaction mở qua cuộc gọi HTTP.
-- Nếu món hoặc phiên bản đơn không hợp lệ, trả lỗi rõ ràng, không ghi đè dữ liệu mới hơn.
-
-## 4. Hủy đơn — UC-O04
-
-Order chuyển OPEN sang CANCELLED và lưu thông tin cần giải phóng bàn trong cùng local transaction. Sau đó gọi Table. Nếu Table lỗi, đơn vẫn CANCELLED; thử lại bước giải phóng đúng Order ID. Không xóa lịch sử, không mở lại đơn để bù trừ và không ghi doanh thu.
-
-## 5. Thanh toán — UC-B02
-
-Billing điều phối luồng thanh toán. Staff xác nhận nhận tiền thủ công bằng CASH hoặc BANK_TRANSFER; không có cổng thanh toán bên ngoài.
+Staff xác nhận CASH/BANK_TRANSFER thủ công. Client giữ một `Idempotency-Key` UUID làm `checkoutId` cho lần xác nhận đó. Billing thực hiện trực tiếp:
 
 ```mermaid
-flowchart TD
-    A[Nhận xác nhận thanh toán và checkout ID] --> B[Lưu tiến độ xử lý]
-    B --> C[Order kiểm tra và khóa đơn, trả snapshot]
-    C --> D[Billing ghi hóa đơn duy nhất]
-    D --> E[Order xác nhận PAID]
-    E --> F[Table giải phóng đúng Order ID]
-    F --> G[Billing đánh dấu hoàn tất]
+sequenceDiagram
+    participant F as Frontend
+    participant B as Billing
+    participant O as Order
+    participant D as billing_db
+    participant T as Table
+    F->>B: POST checkout + checkoutId + expected version/total
+    B->>D: Find invoice by checkout_id
+    alt Invoice đã tồn tại và dữ liệu khớp
+      D-->>B: Invoice
+      B-->>F: 200 Invoice đã ghi nhận
+    else Chưa có invoice
+      B->>O: prepare-checkout(checkoutId, expectedVersion)
+      O-->>B: Snapshot đã khóa
+      B->>B: Verify expectedTotal / paymentMethod
+      B->>D: INSERT invoice trong local transaction
+      D-->>B: Invoice committed
+      B->>O: mark-paid(checkoutId)
+      O-->>B: PAID
+      B->>T: release(tableId, orderId)
+      T-->>B: released hoặc không còn owner
+      B-->>F: 201 Invoice
+    end
 ```
 
-### Bảo vệ đồng thời
+Order khóa bằng orders.checkout_id, kiểm tra OPEN/nonempty/expectedVersion. Cùng checkoutId đang giữ khóa trả snapshot trước khi so phiên bản preview cũ; checkout khác trả CHECKOUT_IN_PROGRESS. Khóa được lưu bằng optimistic update, không giữ DB transaction qua HTTP. PAID giữ checkout_id để mark-paid cùng ID là no-op; không thêm trạng thái nghiệp vụ thứ tư.
 
-Trước khi ghi hóa đơn, Order kiểm tra đơn OPEN, có món, phiên bản/tổng tiền khớp xác nhận và không có checkout khác. Khóa nghiệp vụ bằng checkoutId ổn định, lưu bền vững; mọi chỉnh sửa hoặc hủy phải tôn trọng khóa này. Khi retry cùng checkoutId, trả lại snapshot đã khóa. Không cần bổ sung trạng thái Order thứ tư. Không dùng khóa DB xuyên suốt HTTP.
+Invoice lưu `checkout_id NOT NULL UNIQUE` và `order_id UNIQUE`. Nhánh replay so khớp checkoutId, orderId, staffId, paymentMethod và expectedTotal với invoice đã lưu; khác dữ liệu trả IDEMPOTENCY_KEY_REUSED. Không yêu cầu expectedOrderVersion của preview cũ còn khớp và không lưu nó như một payload phục hồi. Nếu order đã có invoice bởi checkoutId khác, trả ORDER_ALREADY_PAID, không tạo invoice mới. Khi UNIQUE conflict, đọc lại dữ liệu đã commit để phân loại replay/conflict.
 
-Billing lưu yêu cầu/tiến độ trước khi gọi khóa Order để có thể khôi phục nếu tiến trình chết. Hóa đơn và mốc tiến độ tương ứng phải ghi trong local transaction. Nếu hóa đơn đã ghi, không tự xóa hoặc yêu cầu khách trả lại tiền. Nếu chưa ghi hóa đơn và chắc chắn hủy xử lý an toàn, có thể giải khóa đúng checkoutId; nếu kết quả chưa rõ, đối soát trước. Khi số tiền thực nhận khác tổng mới, Staff phải xác minh lại; không tự xác nhận tiền chưa nhận.
+Replay chỉ trả invoice, không tự chạy mark-paid/release còn thiếu. `200 Invoice` có nghĩa là đã ghi nhận thanh toán, không chứng minh Table/Order đã đồng bộ sau một lần lỗi trước đó. Nhân viên đối soát nếu biết lần trước có partial failure.
 
-### Lỗi một phần
+## 5. Lỗi một phần và compensation
 
-| Điểm lỗi | Hành vi phục hồi |
+| Điểm lỗi | Hành vi MVP |
 |---|---|
-| Chưa khóa được đơn | Không tạo hóa đơn; trả lỗi hoặc kiểm tra lại kết quả khóa nếu timeout |
-| Đã khóa nhưng chưa lưu hóa đơn | Tiếp tục cùng checkoutId hoặc giải khóa có kiểm soát khi chắc chắn chưa ghi nhận thanh toán |
-| Đã tạo hóa đơn nhưng Order chưa PAID | Giữ hóa đơn, retry xác nhận PAID đúng checkoutId |
-| Order PAID nhưng Table chưa giải phóng | Retry release đúng Order ID |
-| Mất phản hồi cuối cùng | Trả lại kết quả đã lưu, không tạo thêm hóa đơn |
+| Không khóa được Order | Không tạo invoice; trả lỗi phù hợp |
+| Tổng/version sai trước insert invoice | Có thể abort đúng checkoutId nếu biết chắc an toàn; nếu có timeout/yêu cầu khác chưa rõ kết quả, giữ khóa và đối soát |
+| Timeout khi insert/commit invoice | Không abort hoặc kết luận chưa thanh toán; tra lại bằng cùng checkoutId hoặc đối soát thủ công |
+| Invoice đã commit, Order hoặc Table lỗi | Giữ invoice; không thu tiền lần nữa, không xóa invoice hoặc tự rollback thanh toán. Trả 503 DEPENDENCY_UNAVAILABLE với details.paymentRecorded=true, invoiceId, orderId, checkoutId, manualReconciliationRequired=true |
+| Process crash giữa các bước | Không tự tiếp tục sau restart; dữ liệu có thể cần đối soát thủ công |
+| Request occupy/prepare/abort đến trễ | Có thể gây trạng thái không đồng bộ; không cam kết chống mọi delayed request |
 
-Thông tin thanh toán đã ghi nhận và tiến độ đồng bộ phải được phân biệt trong phản hồi. Không báo hoàn tất toàn bộ nếu còn bước chưa xong; không yêu cầu khách thanh toán lại.
+Compensation chỉ thực hiện trực tiếp trong một luồng đang chạy khi đã biết chắc chưa ghi invoice, không còn insert/commit hoặc yêu cầu cạnh tranh chưa rõ kết quả. Không tự mở khóa theo timeout hoặc TTL. Abort chỉ mở khóa đúng checkoutId; không lưu dấu vết chống request prepare cũ sau abort. Atomic release chỉ cập nhật đúng current_order_id nên một release cũ không được giải phóng bàn của Order mới.
 
-## 6. Idempotency và retry
+## 6. Kiểm thử phù hợp phạm vi
 
-| Hành vi | Bảo vệ |
-|---|---|
-| Tạo đơn | Request ID ổn định, cùng yêu cầu trả cùng Order ID |
-| Chiếm dụng bàn | Atomic update; cùng Order ID đã chiếm thì trả thành công |
-| Tạo hóa đơn | UNIQUE(order_id); cùng checkout trả hóa đơn đã lưu |
-| Xác nhận PAID | Xác minh đúng checkout; nếu đã PAID bởi giao dịch đó thì trả kết quả tương ứng |
-| Giải phóng bàn | Chỉ cập nhật khi current_order_id khớp; retry không được tác động đơn mới |
-| Retry | Timeout hữu hạn, số lần thử hữu hạn, lưu tiến độ và cho phép thử lại/đối soát thủ công |
+- Domain: trạng thái đơn, checkout lock, nonempty, quantity, snapshot giá và invoice bất biến.
+- Persistence: PK orderId, partial unique OPEN/table, UNIQUE order_id/checkout_id trên invoice, CAS version và atomic occupy/release.
+- API: retry tạo đơn cùng ID, retry thanh toán trả invoice, key khác payload bị từ chối; hủy lặp không tăng version; lỗi sau invoice commit không thu tiền lần nữa.
+- Giả lập partial failure để kiểm tra lỗi/thông tin đối soát; không đặt tiêu chí tự động phục hồi sau process crash.
 
-Ví dụ: Order A thanh toán và giải phóng bàn 03; khách mới đến tạo Order B. Một yêu cầu release của A đến muộn không được giải phóng bàn của B. Theo Table API Contract, release khác owner trả 200 với released=false và trạng thái hiện tại, không ghi đè current_order_id; trường hợp không tìm thấy trả 404. Xem [Table API](../api-doc/table_api.md).
-
-Không retry mù mọi lỗi: lỗi dữ liệu/quyền hạn cần xử lý nguyên nhân; lỗi mạng tạm thời có thể retry khi thao tác có tính idempotent. Cơ chế phục hồi tối thiểu là lưu tiến độ bền vững và hỗ trợ tiếp tục/đối soát; chưa yêu cầu worker tự động hoặc framework phức tạp.
-
-## 7. Kiểm thử bắt buộc đề xuất
-
-| Tình huống | Kết quả mong muốn |
-|---|---|
-| Hai Staff tạo đơn cùng bàn | Chỉ một đơn OPEN |
-| Timeout chiếm dụng bàn | Retry cùng ID, không tạo đơn trùng |
-| Lưu đơn thất bại sau khi chiếm bàn | Bù trừ hoặc đối soát an toàn |
-| Menu ngừng bán | Không thêm món |
-| Menu thay đổi giá | Đơn giá cũ giữ nguyên |
-| Chỉnh sửa đồng thời với checkout | Không ghi đè snapshot đã khóa |
-| Nhấn thanh toán nhiều lần | Một hóa đơn thành công |
-| Hóa đơn đã lưu, Order lỗi | Retry không tạo hóa đơn mới |
-| Table lỗi sau khi PAID | Giữ hóa đơn, tiếp tục release |
-| Release cũ đến khi bàn có đơn mới | Không giải phóng nhầm |
-| Restart giữa các bước thanh toán | Khôi phục tiến độ đã lưu |
-| Hủy đơn PAID hoặc sửa đơn CANCELLED | Từ chối |
-
-Đây là thiết kế và tiêu chí kiểm thử, chưa phải kết quả thực nghiệm. Bản ghi tiến độ/schema tham chiếu đã có trong docs/db-design/, API chính thức tại docs/api-doc/. Cơ chế claim/serialize recovery và bảo vệ stale occupy/prepare sau abort vẫn cần nhóm chốt trước khi triển khai; không tự thêm framework hoặc coi các ví dụ hiện tại là bảo đảm exactly-once. Không tuyên bố chịu lỗi đầy đủ trước khi kiểm thử.
-
-## 8. Tham khảo
-
-1. Chris Richardson, [Database per Service](https://microservices.io/patterns/data/database-per-service.html).
-2. Chris Richardson, [Saga Pattern](https://microservices.io/patterns/data/saga.html).
-3. Microsoft Azure Architecture Center, [Design interservice communication for microservices](https://learn.microsoft.com/en-us/azure/architecture/microservices/design/interservice-communication).
+Thiết kế chưa được triển khai/kiểm thử runtime. Hợp đồng cụ thể tại [API docs](../api-doc/README.md), schema tại [Database Design](../db-design/database_schema.md).

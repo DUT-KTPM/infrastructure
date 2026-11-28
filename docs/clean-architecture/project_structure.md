@@ -50,10 +50,12 @@ Mỗi repository có AGENTS.md riêng ở root của repository đó; hướng d
 | menu-service | BR/FR/UC Menu, ProductCategory, Domain Menu, DB Menu, api_conventions và menu.openapi.yaml |
 | table-service | BR/FR/UC Table, Domain Table, atomic ownership/release, DB Table, table.openapi.yaml |
 | order-service | BR/FR/UC Order, Domain/State Pattern, data consistency, DB Order, Order/Menu/Table/User API contracts |
-| billing-service | BR/FR/UC Billing, Invoice/CheckoutProcess, data consistency, DB Billing, Billing/Order/Table/User contracts |
+| billing-service | BR/FR/UC Billing, Invoice/Checkout Use Case, data consistency, DB Billing, Billing/Order/Table/User contracts |
 | frontend | Quyền Manager/Staff, FR/UC, public schemas/endpoints của 5 API, error/idempotency/retry conventions; không dùng internal API |
 
 Tất cả repo ứng dụng còn cần quy tắc chung Clean Architecture (backend), security, nguồn tài liệu và commit contract đang dùng. Khi contract đổi, phối hợp provider/consumer, cập nhật Markdown/OpenAPI ở infrastructure trong cùng thay đổi logic đã được thống nhất, sau đó cập nhật snapshot/commit tham chiếu tại các repo liên quan. Không tạo package Domain dùng chung hoặc sửa contract độc lập ở bản sao.
+
+Phạm vi MVP: đúng 6 bảng, không lưu tiến độ xử lý hoặc có tác vụ tự tiếp tục sau crash. Giữ local transaction, Optimistic Locking, checkout lock, atomic update, partial unique OPEN/table và UNIQUE invoice theo order_id/checkout_id. Không bổ sung thư mục/background service cho phục hồi.
 
 ## 2. Template cho từng service
 
@@ -158,7 +160,7 @@ order-service/src/
 └── main.ts
 ```
 
-Danh sách minh họa; bổ sung query use cases, auth ports/adapters, progress storage và recovery theo FR/UC và thiết kế nhất quán đã chốt. Không tạo OrderItemRepository cho thao tác nghiệp vụ độc lập. State Pattern theo docs/state-pattern-design/; API chính thức theo docs/api-doc/ của infrastructure.
+Danh sách minh họa; bổ sung query use cases, auth ports/adapters, local transaction và idempotency cơ bản theo FR/UC và thiết kế nhất quán đã chốt. Không tạo OrderItemRepository cho thao tác nghiệp vụ độc lập. State Pattern theo docs/state-pattern-design/; API chính thức theo docs/api-doc/ của infrastructure.
 
 ## 4. Các service còn lại
 
@@ -167,7 +169,7 @@ Danh sách minh họa; bổ sung query use cases, auth ports/adapters, progress 
 | User | user.ts, role.ts, account-status.ts, user.repository.interface.ts | login, logout, create-user, update-user, lock/unlock-user, list-users | user.orm-entity.ts, user.mapper.ts, postgres-user.repository.ts, bcrypt-password-hasher.ts, jwt-token-provider.ts | auth, user |
 | Menu | product.ts, product-category.ts (enum DRINK/CAKE/SNACK), product-status.ts, product.repository.interface.ts | list/search, create/update-product, change-product-status | product ORM entity, mapper, repository | product, internal-product |
 | Table | table.ts, table-status.ts, table.repository.interface.ts | list, create/update, activate/deactivate, occupy/release | table.orm-entity.ts, table.mapper.ts, postgres-table.repository.ts | table, internal-table |
-| Billing | invoice.ts, money.ts, invoice-item-snapshot.ts, payment-method.ts, invoice.repository.interface.ts | preview-checkout, checkout, get/list-invoice, get-daily-revenue; checkout-process ở Application | invoice ORM/mapper/repository, HTTP Order/Table gateways, checkout progress storage | billing, invoice |
+| Billing | invoice.ts, money.ts, invoice-item-snapshot.ts, payment-method.ts, invoice.repository.interface.ts | preview-checkout, checkout, get/list-invoice, get-daily-revenue | invoice ORM/mapper/repository, HTTP Order/Table gateways | billing, invoice |
 
 Mỗi service giữ domain riêng. Money của Order và Billing không cần thư viện domain dùng chung. Không import source nghiệp vụ từ service khác. Adapter xác thực/phân quyền được bổ sung cho các service có endpoint bảo vệ.
 
@@ -214,7 +216,7 @@ Dùng thuật ngữ trong [Ubiquitous Language](../strategic_ddd/ubiquitous_lang
 - [ ] DI cấu hình tại Composition Root.
 - [ ] Không thêm pattern/interface không có nhu cầu.
 - [ ] Phân quyền đúng Manager/Staff; internal endpoint không công khai qua Gateway.
-- [ ] Kiểm soát đồng thời, idempotency và recovery theo data_consistency.md.
+- [ ] Kiểm soát đồng thời, idempotency cơ bản và đối soát thủ công khi lỗi theo data_consistency.md.
 - [ ] Unit/integration/E2E phù hợp đã chạy hoặc ghi rõ chưa chạy.
 
 ## 8. Tham khảo

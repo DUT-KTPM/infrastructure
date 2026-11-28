@@ -31,3 +31,5 @@ CSMS-workspace/                       # thư mục chứa các clone, không ph�
 ```
 
 Mỗi repository có AGENTS.md riêng khi triển khai và bản tài liệu liên quan đọc được trong workspace; xem [hướng dẫn chung](../AGENTS.md). API Contract/OpenAPI chính thức tại [docs/api-doc/](api-doc/README.md). Chỉ tổ chức tài liệu ở bước này, chưa tạo ứng dụng hoặc cấu hình deployment.
+
+MVP 7 ngày chỉ có 6 bảng và điều phối REST đồng bộ. Không có lưu tiến độ/tác vụ tự tiếp tục sau crash; các lỗi một phần hoặc request trễ có thể cần đối soát thủ công. Định danh retry là orders.id ổn định và invoices.checkout_id UNIQUE; không thêm repo, package hoặc cơ chế đồng bộ mới.

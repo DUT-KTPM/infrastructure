@@ -61,7 +61,7 @@ Theo Database per Service [2], dữ liệu của service là riêng tư và serv
 
 Tên project và role trong bảng là quy ước minh họa; tên database là quyết định kiến trúc. Mỗi service nhận biến môi trường `DATABASE_URL` riêng, trỏ đúng project/database của mình và kết nối qua TLS. Cùng tên biến trong các container không có nghĩa là cùng giá trị. Chỉ cấp thông tin xác thực của database sở hữu cho mỗi service; không dùng chung tài khoản đặc quyền.
 
-Không JOIN, FK vật lý hay SQL/ORM trực tiếp xuyên database; tham chiếu bằng ID nghiệp vụ và API. Mỗi service quản lý **TypeORM Migration** riêng, chỉ tác động database của mình. Đặt `synchronize: false`, không bật `synchronize: true` ở bất kỳ môi trường nào. Local transaction, version check, idempotency, retry, bù trừ và phục hồi vẫn tuân theo `data_consistency.md`; không có transaction SQL chung cho năm project.
+Không JOIN, FK vật lý hay SQL/ORM trực tiếp xuyên database; tham chiếu bằng ID nghiệp vụ và API. Mỗi service quản lý **TypeORM Migration** riêng, chỉ tác động database của mình. Đặt `synchronize: false`, không bật `synchronize: true` ở bất kỳ môi trường nào. Local transaction, version check, checkout lock, idempotency cơ bản và compensation an toàn vẫn tuân theo `data_consistency.md`; không có transaction SQL chung cho năm project.
 
 Không commit Connection String, `DATABASE_URL` thật hoặc thông tin xác thực lên Git và không ghi chúng vào log. Chỉ lưu placeholder trong tài liệu và `.env.example`; cấp cấu hình thật riêng khi chạy. Xem [Deployment Design](deployment_design.md) để biết yêu cầu TLS và vận hành.
 
@@ -78,7 +78,7 @@ flowchart LR
 
 Order không được truy cập menu_db trực tiếp; tương tự cho cả năm service. Nếu Order tự chạy `SELECT name, price FROM products`, việc Menu đổi tên cột price có thể làm Order lỗi. Nếu dùng API, Menu có thể đổi cách lưu trữ nhưng giữ hợp đồng tương thích. Billing cũng không được UPDATE order_db để chuyển PAID vì sẽ bỏ qua quy tắc nghiệp vụ và State Pattern của Order. Đây là Data Ownership, Data Encapsulation và Loose Coupling. REST không loại bỏ phụ thuộc lúc chạy: Menu lỗi có thể khiến việc thêm món thất bại.
 
-Năm project tách biệt quyền sở hữu và cấu hình database nhưng không tự bảo đảm chịu lỗi độc lập. Hệ thống phụ thuộc Internet và dịch vụ Neon; vẫn phải xử lý timeout, lỗi một phần và phục hồi theo thiết kế đã thống nhất.
+Năm project tách biệt quyền sở hữu và cấu hình database nhưng không tự bảo đảm chịu lỗi độc lập. Hệ thống phụ thuộc Internet và dịch vụ Neon; xử lý timeout/lỗi một phần theo giới hạn MVP: không tự phục hồi sau crash, có thể cần đối soát thủ công.
 
 ## 5. API Gateway
 
@@ -105,7 +105,7 @@ Repository strategy: DUT-KTPM/infrastructure, user-service, menu-service, table-
 | ADR-03 | Database per Service | Quyền sở hữu dữ liệu | Giao dịch phân tán khó hơn |
 | ADR-04 | 5 Neon Projects độc lập, mỗi service một database | Cô lập quyền sở hữu, quản lý PostgreSQL trên cloud | Phụ thuộc Internet/Neon, quản lý 5 cấu hình kết nối |
 | ADR-05 | Nginx Gateway | Điểm truy cập thống nhất | Thêm thành phần hạ tầng |
-| ADR-06 | Local transaction, retry, idempotency, bù trừ | Nhất quán dữ liệu khi lỗi | Phải lưu tiến độ và kiểm thử |
+| ADR-06 | Local transaction, Optimistic/Checkout Lock, atomic update, unique constraints và idempotency cơ bản | Bảo vệ dữ liệu cục bộ, minh họa kiến trúc trong 7 ngày | Partial failure/crash/delayed request có thể cần đối soát thủ công; không lưu tiến độ hoặc tự phục hồi |
 | ADR-07 | Docker Compose mặc định 7 containers; PostgreSQL Docker chỉ dự phòng offline | Dễ chạy ứng dụng local/demo với Neon | Cần cấu hình riêng khi offline; chưa mở rộng đa máy |
 | ADR-08 | Polyrepo: 7 repositories thuộc DUT-KTPM, clone ngang hàng | Sở hữu source/build độc lập; infrastructure quản lý docs, OpenAPI, Nginx, Compose | Phối hợp thay đổi provider/consumer và phiên bản tài liệu giữa repo |
 | ADR-09 | DATABASE_URL riêng, TLS, TypeORM Migration và synchronize: false | Bảo vệ kết nối, kiểm soát thay đổi schema | Quản lý secret và migration theo service |

@@ -1,79 +1,117 @@
 # CSMS — Menu API Contract
 
-Port `3002` · Database `menu_db` · Neon `csms-menu`. Đọc [quy ước chung](api_conventions.md) và [luồng tích hợp](integration_flows.md).
+Đọc [quy ước chung](api_conventions.md), [luồng tích hợp](integration_flows.md) và [OpenAPI chính thức](openapi/menu.openapi.yaml). REST đồng bộ; hợp đồng MVP cho đồ án 7 ngày, chưa triển khai backend.
 
-| Method | Endpoint | Quyền | Thành công |
+| Method | Endpoint | Quyền | HTTP thành công |
 |---|---|---|---|
 | GET | `/api/products` | MANAGER, STAFF | 200 |
-| GET | `/api/products/{id}` | MANAGER, STAFF | 200 |
 | POST | `/api/products` | MANAGER | 201 |
+| GET | `/api/products/{id}` | MANAGER, STAFF | 200 |
 | PATCH | `/api/products/{id}` | MANAGER | 200 |
 | PATCH | `/api/products/{id}/status` | MANAGER | 200 |
 | GET | `/internal/products/{id}` | order | 200 |
-
 
 ## GET `/api/products`
 
 **Quyền:** MANAGER, STAFF. Tìm kiếm theo tên, lọc category/status; mặc định mọi trạng thái.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `search` | query | Không | string  |
-| `category` | query | Không | string  |
-| `status` | query | Không | string  |
-| `page` | query | Không | integer  |
-| `limit` | query | Không | integer  |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: array
-items:
-  $ref: '#/components/schemas/Product'
-
+- name: search
+  in: query
+  required: false
+  schema:
+    type: string
+- name: category
+  in: query
+  required: false
+  schema:
+    type: string
+    enum:
+      - DRINK
+      - CAKE
+      - SNACK
+- name: status
+  in: query
+  required: false
+  schema:
+    type: string
+    enum:
+      - AVAILABLE
+      - UNAVAILABLE
+- name: page
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 2147483647
+    default: 1
+- name: limit
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
-
-## GET `/api/products/{id}`
-
-**Quyền:** MANAGER, STAFF. Chi tiết sản phẩm.
-
-**Thành công:** 200.
-
-**Parameters**
-
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Product'
-
+type: object
+properties:
+  data:
+    type: array
+    items:
+      $ref: "#/components/schemas/Product"
+  meta:
+    type: object
+    properties:
+      page:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      total:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+    required:
+      - page
+      - limit
+      - total
+    additionalProperties: false
+required:
+  - data
+  - meta
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `PRODUCT_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/products`
 
 **Quyền:** MANAGER. Tạo sản phẩm AVAILABLE; danh mục cố định.
 
-**Thành công:** 201.
-
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   name:
@@ -90,48 +128,104 @@ properties:
   category:
     type: string
     enum:
-    - DRINK
-    - CAKE
-    - SNACK
+      - DRINK
+      - CAKE
+      - SNACK
   imageUrl:
     type: string
     nullable: true
 required:
-- name
-- sellingPrice
-- category
+  - name
+  - sellingPrice
+  - category
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **201**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Product'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Product"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
+
+## GET `/api/products/{id}`
+
+**Quyền:** MANAGER, STAFF. Chi tiết sản phẩm.
+
+**Parameters**
+
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
+
+**Responses**
+
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Product"
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: PRODUCT_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## PATCH `/api/products/{id}`
 
 **Quyền:** MANAGER. Sửa thông tin/giá; không cập nhật snapshot Order; body không rỗng.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
+minProperties: 1
 properties:
   name:
     type: string
@@ -147,119 +241,165 @@ properties:
   category:
     type: string
     enum:
-    - DRINK
-    - CAKE
-    - SNACK
+      - DRINK
+      - CAKE
+      - SNACK
   imageUrl:
     type: string
     nullable: true
-minProperties: 1
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Product'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Product"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `PRODUCT_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: PRODUCT_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## PATCH `/api/products/{id}/status`
 
 **Quyền:** MANAGER. Ngừng bán/mở bán.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   status:
     type: string
     enum:
-    - AVAILABLE
-    - UNAVAILABLE
+      - AVAILABLE
+      - UNAVAILABLE
 required:
-- status
+  - status
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/Product'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/Product"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `PRODUCT_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: PRODUCT_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/internal/products/{id}`
 
 **Quyền:** order. Giá và trạng thái hiện tại; UNAVAILABLE vẫn trả 200.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: object
-properties:
-  id:
+- name: id
+  in: path
+  required: true
+  schema:
     type: string
     format: uuid
-  name:
-    type: string
-    maxLength: 150
-  sellingPrice:
-    type: integer
-    minimum: 1
-    maximum: 9007199254740991
-  status:
-    type: string
-    enum:
-    - AVAILABLE
-    - UNAVAILABLE
-required:
-- id
-- name
-- sellingPrice
-- status
-additionalProperties: false
-
 ```
 
-**Lỗi:** `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `PRODUCT_NOT_FOUND` (404), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+      name:
+        type: string
+        maxLength: 150
+      sellingPrice:
+        type: integer
+        minimum: 1
+        maximum: 9007199254740991
+      status:
+        type: string
+        enum:
+          - AVAILABLE
+          - UNAVAILABLE
+    required:
+      - id
+      - name
+      - sellingPrice
+      - status
+    additionalProperties: false
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: PRODUCT_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## Schema giao tiếp của service
 
-Các `$ref` trỏ đến schema bên dưới hoặc OpenAPI cùng service. Schema wire không phải Domain Entity hoặc class DTO dùng chung xuyên repository. Request/response/internal API DTO của provider thuộc Presentation; DTO của consumer khi gọi service ngoài thuộc Infrastructure/external-dtos, được gateway map sang Application input/output.
+Request/response và internal API DTO do service cung cấp thuộc Presentation; DTO của service ngoài được gọi thuộc Infrastructure/external-dtos. Không chia sẻ class Domain/DTO xuyên repository.
 
 ```yaml
-
 ErrorResponse:
   type: object
   properties:
@@ -275,12 +415,12 @@ ErrorResponse:
           nullable: true
           additionalProperties: true
       required:
-      - code
-      - message
-      - details
+        - code
+        - message
+        - details
       additionalProperties: false
   required:
-  - error
+    - error
   additionalProperties: false
 Product:
   type: object
@@ -301,33 +441,32 @@ Product:
     category:
       type: string
       enum:
-      - DRINK
-      - CAKE
-      - SNACK
+        - DRINK
+        - CAKE
+        - SNACK
     imageUrl:
       type: string
       nullable: true
     status:
       type: string
       enum:
-      - AVAILABLE
-      - UNAVAILABLE
-    createdAt: &id001
+        - AVAILABLE
+        - UNAVAILABLE
+    createdAt:
       type: string
       format: date-time
-    updatedAt: *id001
+    updatedAt:
+      type: string
+      format: date-time
   required:
-  - id
-  - name
-  - description
-  - sellingPrice
-  - category
-  - imageUrl
-  - status
-  - createdAt
-  - updatedAt
+    - id
+    - name
+    - description
+    - sellingPrice
+    - category
+    - imageUrl
+    - status
+    - createdAt
+    - updatedAt
   additionalProperties: false
-
 ```
-
-Đặc tả đầy đủ: [OpenAPI](openapi/menu.openapi.yaml).

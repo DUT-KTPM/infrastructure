@@ -1,7 +1,9 @@
 -- CSMS | PostgreSQL / Neon | Initial schema reference
 -- DO NOT execute this entire file on one database.
 -- Extract each marked section into the corresponding service migration.
--- UUIDs supplied by application. Run each section once on an empty target.
+-- UUIDs supplied by application; Order ID stable on create retry.
+-- Six tables only. invoices.checkout_id and invoices.order_id are unique.
+-- Run each section once on an empty target; no runtime or automatic crash recovery.
 -- TypeORM migration is the deployment mechanism, not this reference file.
 
 -- ===== BEGIN user_db (csms-user) =====
@@ -81,21 +83,6 @@ CREATE TABLE order_items (
  UNIQUE (order_id, product_id, unit_price)
 );
 -- The unique index above already supports order_id prefix lookups.
-CREATE TABLE order_operations (
- id uuid PRIMARY KEY,
- order_id uuid NOT NULL,
- table_id uuid NOT NULL,
- operation_type varchar(20) NOT NULL CHECK (operation_type IN ('CREATE_ORDER','CANCEL_ORDER')),
- progress varchar(30) NOT NULL DEFAULT 'PENDING',
- request_payload jsonb NOT NULL CHECK (jsonb_typeof(request_payload) = 'object'),
- last_error text,
- created_at timestamptz NOT NULL DEFAULT now(),
- updated_at timestamptz NOT NULL DEFAULT now(),
- CHECK ((operation_type = 'CREATE_ORDER' AND progress IN ('PENDING','TABLE_OCCUPIED','ORDER_SAVED','COMPLETED','COMPENSATED','FAILED')) OR
- (operation_type = 'CANCEL_ORDER' AND progress IN ('PENDING','ORDER_SAVED','COMPLETED','FAILED')))
-);
-CREATE INDEX idx_order_operations_pending ON order_operations(updated_at)
- WHERE progress NOT IN ('COMPLETED','COMPENSATED','FAILED');
 COMMIT;
 -- ===== END order_db =====
 
@@ -103,6 +90,8 @@ COMMIT;
 BEGIN;
 CREATE TABLE invoices (
  id uuid PRIMARY KEY,
+ checkout_id uuid NOT NULL UNIQUE,
+ checkout_id uuid NOT NULL UNIQUE,
  order_id uuid NOT NULL UNIQUE,
  table_id uuid NOT NULL,
  staff_id uuid NOT NULL,
@@ -112,22 +101,5 @@ CREATE TABLE invoices (
  paid_at timestamptz NOT NULL
 );
 CREATE INDEX idx_invoices_paid_at ON invoices(paid_at);
-CREATE TABLE checkout_processes (
- id uuid PRIMARY KEY,
- order_id uuid NOT NULL,
- invoice_id uuid UNIQUE REFERENCES invoices(id) ON DELETE RESTRICT,
- staff_id uuid NOT NULL,
- payment_method varchar(20) NOT NULL CHECK (payment_method IN ('CASH','BANK_TRANSFER')),
- expected_total bigint NOT NULL CHECK (expected_total BETWEEN 1 AND 9007199254740991),
- expected_order_version integer NOT NULL CHECK (expected_order_version >= 1),
- progress varchar(30) NOT NULL DEFAULT 'PENDING' CHECK (progress IN ('PENDING','ORDER_LOCKED','INVOICE_CREATED','ORDER_PAID','TABLE_RELEASED','COMPLETED','ABORTED')),
- last_error text,
- created_at timestamptz NOT NULL DEFAULT now(),
- updated_at timestamptz NOT NULL DEFAULT now(),
- CHECK ((progress IN ('PENDING','ORDER_LOCKED','ABORTED') AND invoice_id IS NULL) OR
- (progress IN ('INVOICE_CREATED','ORDER_PAID','TABLE_RELEASED','COMPLETED') AND invoice_id IS NOT NULL))
-);
-CREATE UNIQUE INDEX uq_active_checkout_order ON checkout_processes(order_id) WHERE progress NOT IN ('COMPLETED','ABORTED');
-CREATE INDEX idx_checkout_pending ON checkout_processes(updated_at) WHERE progress NOT IN ('COMPLETED','ABORTED');
 COMMIT;
 -- ===== END billing_db =====

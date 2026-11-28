@@ -182,7 +182,7 @@ classDiagram
     IOrderRepository ..> Order
 ```
 
-Order là ranh giới nhất quán; mọi sửa đổi OrderItem thông qua Order. checkoutId nullable; version dùng kiểm soát đồng thời. OrderState sẽ được chi tiết hóa ở giai đoạn State Pattern; ba trạng thái nghiệp vụ giữ nguyên.
+Order là ranh giới nhất quán; mọi sửa đổi OrderItem thông qua Order. checkoutId nullable; version dùng kiểm soát đồng thời. OrderState theo tài liệu State Pattern; ba trạng thái nghiệp vụ giữ nguyên.
 
 ## 5. Billing Service
 
@@ -191,6 +191,7 @@ classDiagram
     class Invoice {
         <<AggregateRoot>>
         -id: string
+        -checkoutId: string
         -orderId: string
         -tableId: string
         -staffId: string
@@ -224,27 +225,18 @@ classDiagram
         <<interface>>
         +findById()
         +findByOrderId()
+        +findByCheckoutId()
         +findByDate()
         +save()
-    }
-    class CheckoutProcess {
-        <<Application>>
-        -id: string
-        -orderId: string
-        -invoiceId: string
-        -progress: string
-        -lastError: string
-        -updatedAt: Date
     }
     Invoice --> PaymentMethod
     Invoice *-- Money
     Invoice "1" *-- "1..*" InvoiceItemSnapshot
     InvoiceItemSnapshot *-- Money
     IInvoiceRepository ..> Invoice
-    CheckoutProcess ..> Invoice : references by ID
 ```
 
-InvoiceItemSnapshot là bản chụp bất biến, không cần danh tính nghiệp vụ riêng. CheckoutProcess thuộc Application, không phải thành phần của Invoice Aggregate. Money của Billing là class độc lập với Money của Order.
+InvoiceItemSnapshot là bản chụp bất biến, không cần danh tính nghiệp vụ riêng. Billing Use Case gọi REST đồng bộ; không có đối tượng lưu tiến độ riêng. Money của Billing là class độc lập với Money của Order.
 
 ## 6. Quy ước và tài liệu tham khảo
 

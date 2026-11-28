@@ -179,6 +179,8 @@ Không dùng `down -v` nếu muốn giữ dữ liệu dự phòng. Migration off
 - Cấu hình offline chỉ được bật tường minh, giữ quyền riêng, migrations và dữ liệu qua named volume.
 - Chạy được luồng tạo đơn, gọi thêm món, thanh toán, giải phóng bàn và các kiểm thử lỗi trong data_consistency.md; không thay đổi cơ chế nhất quán đã thống nhất.
 
+MVP chỉ 6 bảng, không có tiến độ thực thi hoặc tác vụ nền tự phục hồi. Restart policy cho container không đồng nghĩa tiếp tục thanh toán bị gián đoạn; dữ liệu có thể cần đối soát thủ công sau partial failure/process crash/delayed request.
+
 Đây là tài liệu thiết kế, chưa tạo Dockerfile/Compose, Neon Projects hoặc kiểm thử kết nối thực tế. Host ứng dụng vẫn là điểm lỗi chung; Internet/Neon là phụ thuộc bên ngoài. Năm project không tự bảo đảm hệ thống chịu lỗi hay có transaction phân tán.
 
 ## 8. Tham khảo

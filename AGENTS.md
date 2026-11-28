@@ -18,7 +18,7 @@ Read relevant documents, not just this summary:
 - `docs/domain-model-design/domain_models.md`, `class_diagrams.md`.
 - `docs/clean-architecture/clean_architecture_design.md`, `project_structure.md`.
 
-Also read docs/state-pattern-design/, docs/db-design/ and the official API Contract and five OpenAPI Specifications at docs/api-doc/. Requirements and business rules define behavior. OpenAPI defines the official wire contract; other illustrative code/diagrams must not override it. Consult docs/api-doc/README.md for pending confirmations and change coordination. If documents conflict, identify the conflict and ask for a decision instead of silently changing the requirements. Do not introduce new scope or finalize unresolved architectural decisions without approval.
+Also read docs/state-pattern-design/, docs/db-design/ and the official API Contract and five OpenAPI Specifications at docs/api-doc/. Requirements and business rules define behavior. OpenAPI defines the official wire contract; other illustrative code/diagrams must not override it. Consult docs/api-doc/README.md for final MVP decisions and contract change coordination. If documents conflict, identify the conflict and ask for a decision instead of silently changing the requirements. Do not introduce new scope or finalize unresolved architectural decisions without approval.
 
 ## 3. Architecture rules (mandatory)
 
@@ -50,7 +50,7 @@ Use `src/domain`, `src/application`, `src/infrastructure`, `src/presentation`; c
 - Define repository interfaces in Domain, external service ports in Application; implement them in Infrastructure. Inject adapters via constructor and configure providers/tokens/factories at composition root (`app.module.ts`, `main.ts`). TypeScript interfaces need runtime DI tokens when using NestJS.
 - Separate Domain Entity and ORM Entity, map explicitly. Rehydrate existing identity, price snapshot, version, state and checkout lock correctly; do not replay creation behavior during loading.
 - Controllers validate/translate HTTP and invoke use cases; do not implement core business rules or directly call DB adapters. Map application/domain errors to HTTP at boundary. Never return ORM entities, passwordHash or secrets.
-- OrderItem changes go through Order Aggregate Root, never an independent OrderItemRepository. Keep Money local to each context. Use InvoiceItemSnapshot for immutable invoice lines. CheckoutProcess belongs to application coordination, not invoice mutation.
+- OrderItem changes go through Order Aggregate Root, never an independent OrderItemRepository. Keep Money local to each context. Use InvoiceItemSnapshot for immutable invoice lines. Checkout is a synchronous Application Use Case; no separate execution-state model or storage.
 - Use State Pattern only for Order (OpenState, PaidState, CancelledState). Follow docs/state-pattern-design/ for method signatures and implementation guidance. Table uses enum and guarded transitions; no extra pattern needed.
 
 ## 5. Business invariants (do not break)
@@ -63,16 +63,21 @@ Use `src/domain`, `src/application`, `src/infrastructure`, `src/presentation`; c
 - Billing: CASH or BANK_TRANSFER, manually confirmed by Staff. One successful invoice per order, immutable invoice and line snapshots; revenue from successful invoices only. Total equals sum of recorded unit price times quantity. No external payment gateway.
 - Out of scope: reservations, merging/moving tables, takeaway, inventory, promotions, toppings/sizes, multibranch, real-time requirements, public customer accounts.
 
-## 6. Consistency, security and reliability
+## 6. Consistency, security and MVP limits
 
-Follow `docs/microservices-design/data_consistency.md` for details.
+This is a seven-day Software Architecture course project focused on Design Patterns, DDD, Clean Architecture and Microservices. Follow docs/microservices-design/data_consistency.md and the official OpenAPI in docs/api-doc/.
 
-- Protect table occupancy atomically; stable request/order IDs and DB constraints must prevent duplicate OPEN orders. Do not rely on read-then-write checks alone.
-- Persist creation/cancellation/checkout progress so partial failures can be recovered. Use local transactions, version checks, idempotent retries and compensation only when safe. Do not hold DB transactions open across remote HTTP calls.
-- Checkout locks the Order using stable checkoutId; verify nonempty OPEN order and confirmed version/amount, block edits/cancel, save one invoice (unique order_id), mark Order PAID with matching checkoutId, release matching table/order, record completion. Retain invoice and retry missing steps after partial failure. Never charge/request payment again because a downstream call failed. Do not unlock/compensate ambiguous commits before reconciliation.
-- Release retries for Order A must never release a table now occupied by Order B. Use conditional updates and meaningful no-op/conflict responses according to approved API contract.
-- Use bounded timeouts and retries for transient failures; do not retry validation/authorization failures blindly. Preserve clear errors and progress for recovery. Do not claim global ACID or automatic recovery that has not been implemented.
-- Validate input server-side, verify authorization on protected endpoints, use service credentials on internal APIs, avoid secrets in logs. Never commit .env, Connection Strings, actual DATABASE_URL values, credentials, tokens or private keys. Use `.env.example` placeholders. Do not delete volumes or run destructive migrations without explicit approval.
+- Database Design has exactly six tables: users, products, tables, orders, order_items, invoices. No execution/progress tables or payload ledger. Invoice checkout_id is NOT NULL UNIQUE; order_id is UNIQUE. Order checkout_id is the nullable checkout lock and remains after PAID.
+- Keep Local Transaction, Optimistic Locking/CAS, Checkout Lock, partial unique OPEN Order per table, atomic occupy/release with matching owner, and basic idempotency. No DB transaction remains open across HTTP calls.
+- Create Order uses client-supplied stable orderId in the body, stored as orders.id. Look up before occupy; same tableId/staffId returns the existing Order even if terminal, mismatched identity/payload returns conflict. No separate create/cancel Idempotency-Key header. Cancel retry already CANCELLED is a no-op plus optional matching-owner release.
+- Billing coordinates prepare-checkout, invoice insert, mark-paid and release directly over synchronous REST. Idempotency-Key is checkoutId stored on invoices. Replay matches orderId/staffId/paymentMethod/expectedTotal and returns the invoice before checking the old expectedOrderVersion. A different checkout for the same order must not create another invoice.
+- Basic retry returns an existing invoice, never recharges and never automatically resumes missing mark-paid/release steps. Error after known invoice commit must include paymentRecorded=true and invoice/order/checkout identity for manual reconciliation. Ambiguous commit must not be treated as proof of no payment.
+- Compensate only when the running request knows it is safe, no invoice exists and no insert/commit/concurrent request is unresolved. Never rollback payment after invoice commit or unlock on a timeout alone. Release for Order A must never release a table now owned by B.
+- Do not implement Recovery Worker, automatic crash recovery, keyed mutex, lease, fencing, tombstone, distributed lock or durable execution-state persistence. Do not add replacement tracking tables or APIs. No checkout-progress endpoint, recovery DTO/state or HTTP 202. State rehydration by mapper remains ordinary persistence mapping, not crash recovery.
+- Explicit MVP limit: partial failure, process crash and delayed request can leave data requiring manual reconciliation. Do not claim global ACID, exactly-once, automatic completion after restart or absolute distributed consistency.
+- Final security/config choices: client-side logout; JWT RS256 expires in 30 minutes; password minimum 8 characters; pagination page=1/limit=20/max=100. Preserve role/account checks and internal caller authentication. Do not introduce sessions, refresh tokens or revocation storage.
+- Revenue remains JSON integer. Compute/parse exact sums first, check safe-integer bounds before JavaScript number conversion, and return HTTP 500 REVENUE_OVERFLOW if any revenue response numeric field exceeds the limit. Never round or silently return strings.
+- Validate input and auth server-side. Never commit Connection Strings, actual DATABASE_URL, .env, credentials, tokens or keys; placeholders only, no secrets in logs. Do not delete volumes or execute destructive migrations without explicit approval.
 
 ## 7. Coding workflow
 
@@ -88,7 +93,7 @@ Follow `docs/microservices-design/data_consistency.md` for details.
 - Domain unit: Money validation, Order state restrictions and nonempty checkout, Table transitions, immutable Invoice.
 - Application unit: fake ports/repositories; product availability, expected authorization and failure handling.
 - Integration: DB constraints, mapping round-trip, atomic table occupation/release, order version checks, HTTP adapters and auth.
-- E2E: concurrent create-order, repeated checkout, failures after invoice commit, late table-release retry, role enforcement and historical price preservation.
+- E2E: basic create/checkout replay, concurrent OPEN constraints, CAS, failures after invoice commit reported for manual reconciliation, matching-owner release, role enforcement, historical price and revenue overflow. No automatic crash-recovery acceptance requirement.
 
 ## 9. Definition of done
 
@@ -105,7 +110,7 @@ Each of the seven repositories must later have its own root AGENTS.md with local
 
 Prefer a sibling infrastructure clone opened within Codex's readable workspace: ../infrastructure/docs/. If only one repo is accessible, include a relevant docs/reference/ snapshot with source infrastructure commit and contract version; update it when approved contracts change. A remote link alone is insufficient when the file cannot be read. The canonical documentation remains infrastructure/docs/, not seven independently edited copies. See docs/clean-architecture/project_structure.md for the per-repository reading matrix.
 
-All API changes start in infrastructure/docs/api-doc/: update Markdown, OpenAPI and integration flows together, coordinate provider/consumer versions and refresh local snapshots. Preserve endpoint compatibility and business rules. Existing unresolved MVP/security/recovery choices are listed in the contract README; do not silently choose new behavior. Document the decision before implementing any affected feature.
+All API changes start in infrastructure/docs/api-doc/: update Markdown, OpenAPI and integration flows together, coordinate provider/consumer versions and refresh local snapshots. Preserve endpoint compatibility and business rules. Final MVP decisions and accepted limitations are listed in the contract README; do not reintroduce removed reliability mechanisms or silently choose new behavior. Document the decision before implementing any affected feature.
 
 ## 11. References
 

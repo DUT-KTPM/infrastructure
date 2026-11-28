@@ -1,8 +1,8 @@
 # CSMS — User API Contract
 
-Port `3001` · Database `user_db` · Neon `csms-user`. Đọc [quy ước chung](api_conventions.md) và [luồng tích hợp](integration_flows.md).
+Đọc [quy ước chung](api_conventions.md), [luồng tích hợp](integration_flows.md) và [OpenAPI chính thức](openapi/user.openapi.yaml). REST đồng bộ; hợp đồng MVP cho đồ án 7 ngày, chưa triển khai backend.
 
-| Method | Endpoint | Quyền | Thành công |
+| Method | Endpoint | Quyền | HTTP thành công |
 |---|---|---|---|
 | POST | `/api/auth/login` | PUBLIC | 200 |
 | POST | `/api/auth/logout` | MANAGER, STAFF | 204 |
@@ -12,17 +12,13 @@ Port `3001` · Database `user_db` · Neon `csms-user`. Đọc [quy ước chung]
 | PATCH | `/api/users/{id}/status` | MANAGER | 200 |
 | GET | `/internal/users/{id}/auth-status` | menu, table, order, billing | 200 |
 
-
 ## POST `/api/auth/login`
 
 **Quyền:** PUBLIC. Đăng nhập; chuẩn hóa username; không trả passwordHash.
 
-**Thành công:** 200.
-
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   username:
@@ -34,108 +30,175 @@ properties:
     minLength: 1
     format: password
 required:
-- username
-- password
+  - username
+  - password
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
 type: object
 properties:
-  accessToken:
-    type: string
-  tokenType:
-    type: string
-    enum:
-    - Bearer
-  expiresIn:
-    type: integer
-    minimum: 1
-    maximum: 2147483647
-  user:
+  data:
     type: object
     properties:
-      id:
+      accessToken:
         type: string
-        format: uuid
-      username:
-        type: string
-        maxLength: 50
-      fullName:
-        type: string
-        maxLength: 100
-      role:
+      tokenType:
         type: string
         enum:
-        - MANAGER
-        - STAFF
+          - Bearer
+      expiresIn:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+        enum:
+          - 1800
+        description: JWT RS256 hết hạn sau 30 phút (1800 giây).
+      user:
+        type: object
+        properties:
+          id:
+            type: string
+            format: uuid
+          username:
+            type: string
+            maxLength: 50
+          fullName:
+            type: string
+            maxLength: 100
+          role:
+            type: string
+            enum:
+              - MANAGER
+              - STAFF
+        required:
+          - id
+          - username
+          - fullName
+          - role
+        additionalProperties: false
     required:
-    - id
-    - username
-    - fullName
-    - role
+      - accessToken
+      - tokenType
+      - expiresIn
+      - user
     additionalProperties: false
 required:
-- accessToken
-- tokenType
-- expiresIn
-- user
+  - data
 additionalProperties: false
-
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `INTERNAL_SERVER_ERROR` (500), `INVALID_CREDENTIALS` (401), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: INVALID_CREDENTIALS
+
+- **403**: ACCOUNT_LOCKED
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/auth/logout`
 
 **Quyền:** MANAGER, STAFF. Logout phía client: xóa token; endpoint 204 không thu hồi token đã cấp.
 
-**Thành công:** 204.
+**Responses**
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+- **204**: No content
 
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/api/users`
 
 **Quyền:** MANAGER. Danh sách tài khoản, không chứa passwordHash.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `page` | query | Không | integer  |
-| `limit` | query | Không | integer  |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: array
-items:
-  $ref: '#/components/schemas/User'
-
+- name: page
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 2147483647
+    default: 1
+- name: limit
+  in: query
+  required: false
+  schema:
+    type: integer
+    minimum: 1
+    maximum: 100
+    default: 20
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: array
+    items:
+      $ref: "#/components/schemas/User"
+  meta:
+    type: object
+    properties:
+      page:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+      limit:
+        type: integer
+        minimum: 1
+        maximum: 100
+      total:
+        type: integer
+        minimum: 0
+        maximum: 9007199254740991
+    required:
+      - page
+      - limit
+      - total
+    additionalProperties: false
+required:
+  - data
+  - meta
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## POST `/api/users`
 
 **Quyền:** MANAGER. Tạo tài khoản ACTIVE; hash mật khẩu bằng bcrypt.
 
-**Thành công:** 201.
-
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   username:
@@ -153,45 +216,62 @@ properties:
   role:
     type: string
     enum:
-    - MANAGER
-    - STAFF
+      - MANAGER
+      - STAFF
 required:
-- username
-- password
-- fullName
-- role
+  - username
+  - password
+  - fullName
+  - role
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **201**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/User'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/User"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `USERNAME_ALREADY_EXISTS` (409), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **409**: USERNAME_ALREADY_EXISTS
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## PATCH `/api/users/{id}`
 
 **Quyền:** MANAGER. Sửa họ tên, vai trò, username nếu cung cấp; body không rỗng.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
+minProperties: 1
 properties:
   fullName:
     type: string
@@ -200,116 +280,164 @@ properties:
   role:
     type: string
     enum:
-    - MANAGER
-    - STAFF
+      - MANAGER
+      - STAFF
   username:
     type: string
     minLength: 1
     maxLength: 50
-minProperties: 1
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/User'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/User"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `USERNAME_ALREADY_EXISTS` (409), `USER_NOT_FOUND` (404), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: USER_NOT_FOUND
+
+- **409**: USERNAME_ALREADY_EXISTS
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## PATCH `/api/users/{id}/status`
 
 **Quyền:** MANAGER. Khóa/mở khóa tài khoản.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
+```yaml
+- name: id
+  in: path
+  required: true
+  schema:
+    type: string
+    format: uuid
+```
 
-**Request schema**
+**Request body (bắt buộc)**
 
 ```yaml
-
 type: object
 properties:
   status:
     type: string
     enum:
-    - ACTIVE
-    - LOCKED
+      - ACTIVE
+      - LOCKED
 required:
-- status
+  - status
 additionalProperties: false
-
 ```
 
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
+**Responses**
+
+- **200**: Success
 
 ```yaml
-
-$ref: '#/components/schemas/User'
-
+type: object
+properties:
+  data:
+    $ref: "#/components/schemas/User"
+required:
+  - data
+additionalProperties: false
 ```
 
-**Lỗi:** `ACCOUNT_LOCKED` (403), `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `USER_NOT_FOUND` (404), `VALIDATION_ERROR` (400).
+- **400**: VALIDATION_ERROR
 
+- **401**: UNAUTHORIZED
+
+- **403**: ACCOUNT_LOCKED, FORBIDDEN
+
+- **404**: USER_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## GET `/internal/users/{id}/auth-status`
 
 **Quyền:** menu, table, order, billing. Trả role/status hiện tại; không gọi auth-status đệ quy.
 
-**Thành công:** 200.
-
 **Parameters**
 
-| Tên | Vị trí | Bắt buộc | Kiểu |
-|---|---|---|---|
-| `id` | path | Có | string uuid |
-
-**Response schema** (trong `data`, thêm `meta` nếu phân trang)
-
 ```yaml
-
-type: object
-properties:
-  id:
+- name: id
+  in: path
+  required: true
+  schema:
     type: string
     format: uuid
-  role:
-    type: string
-    enum:
-    - MANAGER
-    - STAFF
-  status:
-    type: string
-    enum:
-    - ACTIVE
-    - LOCKED
-required:
-- id
-- role
-- status
-additionalProperties: false
-
 ```
 
-**Lỗi:** `DEPENDENCY_UNAVAILABLE` (503), `FORBIDDEN` (403), `INTERNAL_SERVER_ERROR` (500), `UNAUTHORIZED` (401), `USER_NOT_FOUND` (404), `VALIDATION_ERROR` (400).
+**Responses**
 
+- **200**: Success
+
+```yaml
+type: object
+properties:
+  data:
+    type: object
+    properties:
+      id:
+        type: string
+        format: uuid
+      role:
+        type: string
+        enum:
+          - MANAGER
+          - STAFF
+      status:
+        type: string
+        enum:
+          - ACTIVE
+          - LOCKED
+    required:
+      - id
+      - role
+      - status
+    additionalProperties: false
+required:
+  - data
+additionalProperties: false
+```
+
+- **400**: VALIDATION_ERROR
+
+- **401**: UNAUTHORIZED
+
+- **403**: FORBIDDEN
+
+- **404**: USER_NOT_FOUND
+
+- **500**: INTERNAL_SERVER_ERROR
+
+- **503**: DEPENDENCY_UNAVAILABLE
 
 ## Schema giao tiếp của service
 
-Các `$ref` trỏ đến schema bên dưới hoặc OpenAPI cùng service. Schema wire không phải Domain Entity hoặc class DTO dùng chung xuyên repository. Request/response/internal API DTO của provider thuộc Presentation; DTO của consumer khi gọi service ngoài thuộc Infrastructure/external-dtos, được gateway map sang Application input/output.
+Request/response và internal API DTO do service cung cấp thuộc Presentation; DTO của service ngoài được gọi thuộc Infrastructure/external-dtos. Không chia sẻ class Domain/DTO xuyên repository.
 
 ```yaml
-
 ErrorResponse:
   type: object
   properties:
@@ -325,12 +453,12 @@ ErrorResponse:
           nullable: true
           additionalProperties: true
       required:
-      - code
-      - message
-      - details
+        - code
+        - message
+        - details
       additionalProperties: false
   required:
-  - error
+    - error
   additionalProperties: false
 User:
   type: object
@@ -347,27 +475,26 @@ User:
     role:
       type: string
       enum:
-      - MANAGER
-      - STAFF
+        - MANAGER
+        - STAFF
     status:
       type: string
       enum:
-      - ACTIVE
-      - LOCKED
-    createdAt: &id001
+        - ACTIVE
+        - LOCKED
+    createdAt:
       type: string
       format: date-time
-    updatedAt: *id001
+    updatedAt:
+      type: string
+      format: date-time
   required:
-  - id
-  - username
-  - fullName
-  - role
-  - status
-  - createdAt
-  - updatedAt
+    - id
+    - username
+    - fullName
+    - role
+    - status
+    - createdAt
+    - updatedAt
   additionalProperties: false
-
 ```
-
-Đặc tả đầy đủ: [OpenAPI](openapi/user.openapi.yaml).

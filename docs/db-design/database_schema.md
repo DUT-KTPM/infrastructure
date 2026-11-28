@@ -1,12 +1,12 @@
-# 08 — Database Schema | CSMS
+# 08 — Database Schema | CSMS MVP
 
-Nguồn thiết kế: các quyết định giai đoạn 1–8 đã thống nhất trong trao đổi. DDL dưới đây đồng bộ với `database_schema.sql`. 5 database độc lập, 8 bảng, 2 FK nội bộ. Mỗi `id` UUID do ứng dụng sinh. Các cột không ghi NOT NULL có thể NULL. Không có bảng categories hoặc base_entity.
+Thiết kế tham chiếu: **6 bảng**, 5 database riêng, 1 FK nội bộ. Không có SQL xuyên service. DDL bên dưới đồng bộ từng khối với [database_schema.sql](database_schema.sql); chưa chạy trên PostgreSQL/Neon và chưa tạo TypeORM Migration.
 
-**BaseOrmEntity chỉ ở Infrastructure Layer** (`src/infrastructure/persistence/entities/`), không ở Domain. Khi cần ORM base, OrderOrmEntity và OrderOperationOrmEntity có thể kế thừa AuditableOrmEntity, OrderItemOrmEntity có thể kế thừa BaseOrmEntity; mapper chuyển đổi Domain ↔ ORM. Không dùng chung BaseOrmEntity giữa các service. Xem `database_overview.md`.
+BaseOrmEntity/AuditableOrmEntity chỉ ở Infrastructure khi cần; không Domain BaseEntity. Không có bảng riêng cho abstract class.
 
-## User — `user_db`
+## User — user_db
 
-`users`: username duy nhất, chuẩn hóa chữ thường; password_hash không trả về API; role MANAGER/STAFF độc lập, status ACTIVE/LOCKED. Không có bảng role/permission. Logout tức thời chưa được cam kết nếu chỉ dùng JWT.
+Bảng: users.
 
 ```sql
 BEGIN;
@@ -23,9 +23,9 @@ CREATE TABLE users (
 COMMIT;
 ```
 
-## Menu — `menu_db`
+## Menu — menu_db
 
-`products`: category là enum nghiệp vụ DRINK/Nước, CAKE/Bánh ngọt, SNACK/Ăn vặt. Không quản lý CRUD danh mục. Giá dương, trạng thái AVAILABLE/UNAVAILABLE. Không có category_id hay FK. Giá mới chỉ áp dụng phần sản phẩm mới thêm vào đơn.
+Bảng: products.
 
 ```sql
 BEGIN;
@@ -44,9 +44,9 @@ CREATE INDEX idx_products_category ON products(category);
 COMMIT;
 ```
 
-## Table — `table_db`
+## Table — table_db
 
-`tables`: current_order_id là tham chiếu logic, không phải FK. OCCUPIED bắt buộc có ID, AVAILABLE/INACTIVE bắt buộc NULL. Không deactivate bàn đang OCCUPIED. Tên bàn duy nhất; capacity dương.
+Bảng: tables.
 
 ```sql
 BEGIN;
@@ -64,9 +64,9 @@ CREATE TABLE tables (
 COMMIT;
 ```
 
-## Order — `order_db`
+## Order — order_db
 
-`orders`: OPEN/PAID/CANCELLED; checkout_id khóa kỹ thuật, giữ lại sau PAID để retry. `order_items`: FK order_id nội bộ, product_id là tham chiếu logic; snapshot tên và giá; gộp theo order_id + product_id + unit_price. Không lưu subtotal hay total. `order_operations`: id là request ID ổn định, payload chứa tham số bất biến (ví dụ staffId, tableId); không FK order_id vì phải ghi trước khi Order tồn tại. Không đưa operation vào Domain Aggregate. Partial unique index bảo đảm tối đa một OPEN/bàn; index UNIQUE trên items đã hỗ trợ truy vấn theo order_id nên không thêm index trùng.
+Bảng: orders, order_items.
 
 ```sql
 BEGIN;
@@ -97,32 +97,19 @@ CREATE TABLE order_items (
  UNIQUE (order_id, product_id, unit_price)
 );
 -- The unique index above already supports order_id prefix lookups.
-CREATE TABLE order_operations (
- id uuid PRIMARY KEY,
- order_id uuid NOT NULL,
- table_id uuid NOT NULL,
- operation_type varchar(20) NOT NULL CHECK (operation_type IN ('CREATE_ORDER','CANCEL_ORDER')),
- progress varchar(30) NOT NULL DEFAULT 'PENDING',
- request_payload jsonb NOT NULL CHECK (jsonb_typeof(request_payload) = 'object'),
- last_error text,
- created_at timestamptz NOT NULL DEFAULT now(),
- updated_at timestamptz NOT NULL DEFAULT now(),
- CHECK ((operation_type = 'CREATE_ORDER' AND progress IN ('PENDING','TABLE_OCCUPIED','ORDER_SAVED','COMPLETED','COMPENSATED','FAILED')) OR
- (operation_type = 'CANCEL_ORDER' AND progress IN ('PENDING','ORDER_SAVED','COMPLETED','FAILED')))
-);
-CREATE INDEX idx_order_operations_pending ON order_operations(updated_at)
- WHERE progress NOT IN ('COMPLETED','COMPENSATED','FAILED');
 COMMIT;
 ```
 
-## Billing — `billing_db`
+## Billing — billing_db
 
-`invoices`: order_id duy nhất; snapshot JSONB không rỗng, tổng >0, paid_at ghi thời điểm nhận thanh toán. staff_id là nhân viên thu tiền. `checkout_processes`: id là checkout ID ổn định, invoice_id nullable FK nội bộ, expected_total/version để chống thay đổi sau preview. Chỉ một checkout chưa kết thúc mỗi order. Invoice bất biến ở Domain/Repository, không có API sửa/xóa. JSONB cần validate từng phần tử và tổng trong Domain; constraint chỉ kiểm tra array không rỗng.
+Bảng: invoices.
 
 ```sql
 BEGIN;
 CREATE TABLE invoices (
  id uuid PRIMARY KEY,
+ checkout_id uuid NOT NULL UNIQUE,
+ checkout_id uuid NOT NULL UNIQUE,
  order_id uuid NOT NULL UNIQUE,
  table_id uuid NOT NULL,
  staff_id uuid NOT NULL,
@@ -132,69 +119,40 @@ CREATE TABLE invoices (
  paid_at timestamptz NOT NULL
 );
 CREATE INDEX idx_invoices_paid_at ON invoices(paid_at);
-CREATE TABLE checkout_processes (
- id uuid PRIMARY KEY,
- order_id uuid NOT NULL,
- invoice_id uuid UNIQUE REFERENCES invoices(id) ON DELETE RESTRICT,
- staff_id uuid NOT NULL,
- payment_method varchar(20) NOT NULL CHECK (payment_method IN ('CASH','BANK_TRANSFER')),
- expected_total bigint NOT NULL CHECK (expected_total BETWEEN 1 AND 9007199254740991),
- expected_order_version integer NOT NULL CHECK (expected_order_version >= 1),
- progress varchar(30) NOT NULL DEFAULT 'PENDING' CHECK (progress IN ('PENDING','ORDER_LOCKED','INVOICE_CREATED','ORDER_PAID','TABLE_RELEASED','COMPLETED','ABORTED')),
- last_error text,
- created_at timestamptz NOT NULL DEFAULT now(),
- updated_at timestamptz NOT NULL DEFAULT now(),
- CHECK ((progress IN ('PENDING','ORDER_LOCKED','ABORTED') AND invoice_id IS NULL) OR
- (progress IN ('INVOICE_CREATED','ORDER_PAID','TABLE_RELEASED','COMPLETED') AND invoice_id IS NOT NULL))
-);
-CREATE UNIQUE INDEX uq_active_checkout_order ON checkout_processes(order_id) WHERE progress NOT IN ('COMPLETED','ABORTED');
-CREATE INDEX idx_checkout_pending ON checkout_processes(updated_at) WHERE progress NOT IN ('COMPLETED','ABORTED');
 COMMIT;
 ```
 
-## Quy trình ghi dữ liệu và bảo vệ nhất quán
+## Quy trình ghi và idempotency
 
-### Table
+`orders.id` là Order ID ổn định của create request. Kiểm tra tồn tại trước HTTP; replay cùng tableId/staffId trả Order hiện tại, kể cả terminal, không occupy lại. Không lưu payload vào bảng phụ. `orders.checkout_id` là khóa thanh toán và giữ lại sau PAID; `invoices.checkout_id` là định danh retry của invoice, UNIQUE trong billing_db. Hai cột này là tham chiếu logic, không FK xuyên database.
+
+`invoices.order_id` UNIQUE bảo vệ mỗi đơn có tối đa một invoice. Cùng checkoutId chỉ trả invoice sau khi so khớp orderId/staffId/paymentMethod/totalAmount; expectedOrderVersion cũ không được kiểm tra lại ở nhánh replay. Checkout khác cho cùng order không tạo invoice mới. Domain/Repository bảo vệ tính bất biến của invoice và kiểm tra JSONB items/tổng; CHECK chỉ xác nhận mảng không rỗng.
+
+Cập nhật Order cùng items bằng local transaction và compare-and-swap version; retry no-op không tăng version. Đọc Aggregate nhất quán trước khi tính tổng hoặc checkout. Partial unique index bảo vệ tối đa một OPEN/table, còn cập nhật status/checkout lock phải được kiểm tra ở Domain và CAS. Không giữ transaction qua HTTP.
 
 ```sql
 UPDATE tables SET status='OCCUPIED', current_order_id=:orderId, updated_at=now()
 WHERE id=:tableId AND status='AVAILABLE';
 UPDATE tables SET status='AVAILABLE', current_order_id=NULL, updated_at=now()
 WHERE id=:tableId AND status='OCCUPIED' AND current_order_id=:orderId;
-```
-
-Nếu không cập nhật dòng nào, kiểm tra ownership; retry occupy cùng order thành công nếu đang thuộc đúng order. Release không được giải phóng bàn của order khác. Deactivate/activate cũng dùng điều kiện trạng thái nguyên tử. Không gửi lại occupy cho operation đã kết thúc hoặc bị bù trừ; recovery phải serialize và đối soát kết quả trước khi gửi lại.
-
-### Order
-
-1. Ghi operation PENDING trước HTTP, dùng cùng request ID/order ID khi retry. Cùng ID khác payload phải bị từ chối. Gọi occupy, ghi TABLE_OCCUPIED, lưu Order OPEN và ORDER_SAVED trong cùng transaction, rồi COMPLETED. Nếu timeout commit, đối soát trước khi retry/bù trừ; COMPENSATED chỉ sau khi chắc chắn không có Order và bàn đã giải phóng an toàn.
-2. Cancel: ghi PENDING; chuyển CANCELLED và ORDER_SAVED trong cùng transaction, rồi release đúng owner và COMPLETED. FAILED chỉ dùng khi biết chắc kết quả cuối cùng; lỗi tạm thời giữ mốc tiến độ. Recovery không được chạy song song cùng operation.
-3. Mỗi mutation thực tế dùng CAS và local transaction chứa cả thay đổi items. Đọc aggregate nhất quán (một query hoặc transaction snapshot). Không tăng version với retry no-op. Ví dụ SQL tham số minh họa:
-
-```sql
 UPDATE orders SET version=version+1, status=:status, checkout_id=:checkoutId,
  closed_at=:closedAt, updated_at=now()
 WHERE id=:orderId AND version=:expectedVersion;
 ```
 
-Nếu 0 dòng, rollback và trả conflict/not found; không ghi items. Domain kiểm tra State, khóa checkout, giá và quantity. Khi tăng số lượng, lấy giá/trạng thái hiện tại từ Menu và áp dụng phần tăng theo chính sách snapshot; giảm số lượng không đổi đơn giá. Kiểm tra Money overflow. Rehydrate từ status, items, version, checkout_id và timestamps.
+Nếu CAS không cập nhật dòng nào thì rollback items và trả VERSION_CONFLICT/not found. Occupy cùng owner là replay thành công; release khác owner trả released=false và không sửa bàn mới. Constraint là bảo vệ cục bộ, không ngăn mọi request đến trễ sau abort/release.
 
-### Billing
+Thanh toán: khóa Order → INSERT invoice trong local transaction → mark-paid → release qua REST đồng bộ. Sau invoice commit không rollback thanh toán hoặc thu tiền lại. Nếu process crash hay downstream lỗi, dữ liệu có thể cần đối soát thủ công; không có lưu tiến độ hoặc tự tiếp tục sau restart.
 
-PENDING → ORDER_LOCKED → INVOICE_CREATED → ORDER_PAID → TABLE_RELEASED → COMPLETED. ABORTED chỉ trước ghi nhận tiền và sau khi xác nhận mở khóa an toàn. Ghi tiến trình trước HTTP, serialize theo checkout; retry cùng ID và cùng payload. Prepare checkout kiểm tra expected version/total và nonempty, khóa bằng checkout ID. Invoice insert + INVOICE_CREATED trong cùng transaction. Kiểm tra invoice thuộc đúng order và snapshot khớp tổng; nếu đã có invoice, trả lại/tiếp tục tiến trình hợp lệ, không thu tiền lần hai. Sau ghi nhận tiền không rollback chỉ vì lỗi mạng. markAsPaid cùng checkout ID là idempotent; release dùng đúng order ID. Không giữ transaction mở qua HTTP. Cần phục hồi khi process chết giữa các bước; API/retry wire theo docs/api-doc/; cơ chế claim/serialize recovery cụ thể vẫn cần nhóm chốt trước khi triển khai.
-
-Ví dụ JSONB: `[{"productName":"Cà phê sữa","unitPrice":30000,"quantity":2}]`.
+## Doanh thu
 
 ```sql
 SELECT count(*) AS invoice_count, coalesce(sum(total_amount),0) AS revenue
 FROM invoices WHERE paid_at >= :startOfDay AND paid_at < :startOfNextDay;
 ```
 
-Tính khoảng ngày theo Asia/Ho_Chi_Minh. Không cần bảng revenues.
+Tính khoảng ngày theo Asia/Ho_Chi_Minh. Giữ số chính xác khi đọc SUM/COUNT, kiểm tra overflow trước Number conversion. Thành công trả JSON integer; vượt MAX_SAFE_INTEGER trả 500 REVENUE_OVERFLOW, không trả chuỗi/làm tròn. Không cần bảng doanh thu.
 
-## Kiểm thử và giới hạn
+## Kiểm tra khi triển khai sau này
 
-- Migration lên DB rỗng, FK nội bộ, invalid category/price/status/quantity, duplicate OPEN, duplicate invoice, checkout constraint.
-- Concurrent item edits/checkout; rollback toàn aggregate; retry không tăng version; stale release không giải phóng bàn mới.
-- Crash sau occupy, sau ghi invoice, sau mark paid, trước release; phục hồi từ tiến độ bền vững.
-- DDL chưa được chạy thử trên PostgreSQL/Neon. Các giới hạn độ dài và index phục hồi là lựa chọn triển khai; không có trigger bảo vệ lịch sử, Domain/Repository phải thực thi quy tắc. Tham số `:name` trong ví dụ không phải SQL PostgreSQL chạy trực tiếp.
+Migration từng database rỗng; đúng sáu bảng; constraint category/price/quantity/status; partial unique OPEN/table; unique invoice order/checkout; atomic owner update; rollback Aggregate khi version conflict; retry cùng ID; lỗi sau invoice commit không thu tiền lần hai. Chưa chạy DDL trong lần cập nhật tài liệu này; tham số :name là minh họa, không phải SQL chạy trực tiếp.
