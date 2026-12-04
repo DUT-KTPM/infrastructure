@@ -24,7 +24,25 @@ Repository **DUT-KTPM/infrastructure** quản lý tài liệu thiết kế chung
 
 Quyết định cuối cùng: Polyrepo đúng 7 repositories; 5 Neon Projects độc lập, DATABASE_URL riêng qua TLS, TypeORM Migration, synchronize: false. Compose mặc định 7 containers: Frontend, Nginx và 5 service; PostgreSQL Docker chỉ dự phòng phát triển/demo offline. Chỉ có DRINK/CAKE/SNACK, không Category Entity/Repository/CRUD. Không Domain BaseEntity; BaseOrmEntity/AuditableOrmEntity chỉ Infrastructure khi cần, riêng từng service. Không commit Connection String hoặc thông tin xác thực.
 
-Chạy Compose sau này từ infrastructure; build contexts trỏ tới ../user-service, ../menu-service, ../table-service, ../order-service, ../billing-service và ../frontend. Chưa có Compose/frontend; Gateway đã có cấu hình riêng tại gateway/; các backend hiện chỉ có bộ khung kỹ thuật và Dockerfile riêng; tài liệu không khẳng định migration/kết nối Neon đã được kiểm thử. DDL trong docs/db-design/database_schema.sql là tài liệu tham chiếu đã có, không phải migration đã triển khai.
+## Chạy tích hợp User, Menu và Order
+
+`compose.integration.yaml` build ba service từ các repo ngang hàng và đọc `.env` riêng của từng service. Mỗi service dùng database Neon của mình. Chuẩn bị sẵn schema trước khi chạy. Gateway có cấu hình riêng tại `gateway/`.
+
+Chạy từ thư mục `infrastructure` với Docker Desktop đang chạy. Trong PowerShell, đặt `USER_JWT_PRIVATE_KEY_HOST_FILE` thành đường dẫn file PEM trên máy, cùng file đang được User dùng để ký JWT.
+
+```powershell
+$env:USER_JWT_PRIVATE_KEY_HOST_FILE = 'C:/path/to/user-service-jwt.pem'
+docker compose -f compose.integration.yaml up --build -d --wait
+docker compose -f compose.integration.yaml ps
+```
+
+Compose mount file PEM chỉ đọc tại `/run/secrets/user-jwt.pem` trong User và truyền URL nội bộ theo tên service. Ba container dùng chung mạng Compose, không publish cổng ra host. Để kiểm tra mạng và health endpoint của Menu từ User, chạy:
+
+```powershell
+docker compose -f compose.integration.yaml exec -T user-service node -e 'fetch("http://menu-service:3002/health").then(r => console.log(r.status))'
+```
+
+Môi trường này hỗ trợ đăng nhập, đọc menu và đọc đơn. Tạo đơn cần Table, còn thanh toán cần Billing và Table. Dừng ba container bằng `docker compose -f compose.integration.yaml down`.
 
 Các quyết định tinh gọn cuối cùng và giới hạn MVP tại [API Contract README](docs/api-doc/README.md): chỉ 6 bảng, synchronous REST, idempotency cơ bản; không lưu tiến độ hoặc tự phục hồi sau crash. Lỗi một phần/request trễ có thể cần đối soát thủ công. Invoice có checkout_id UNIQUE và order_id UNIQUE; sau invoice commit không thu tiền lần nữa hoặc tự rollback. Doanh thu JSON integer, overflow trả 500 REVENUE_OVERFLOW. JWT RS256 30 phút, client-side logout, password tối thiểu 8 ký tự và pagination 1/20/max100 đã chốt.
 

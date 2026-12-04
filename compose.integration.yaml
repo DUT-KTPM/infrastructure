@@ -1,0 +1,55 @@
+name: csms-integration
+
+x-healthcheck: &healthcheck
+  test:
+    - CMD
+    - node
+    - -e
+    - 'fetch("http://127.0.0.1:" + process.env.PORT + "/health").then(response => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))'
+  interval: 5s
+  timeout: 3s
+  retries: 12
+  start_period: 10s
+
+services:
+  user-service:
+    build: ../user-service
+    env_file: ../user-service/.env
+    environment:
+      PORT: "3001"
+      JWT_PRIVATE_KEY_FILE: /run/secrets/user-jwt.pem
+    volumes:
+      - type: bind
+        source: ${USER_JWT_PRIVATE_KEY_HOST_FILE:?Set USER_JWT_PRIVATE_KEY_HOST_FILE to the User PEM file on the host}
+        target: /run/secrets/user-jwt.pem
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck: *healthcheck
+
+  menu-service:
+    build: ../menu-service
+    env_file: ../menu-service/.env
+    environment:
+      PORT: "3002"
+      USER_SERVICE_URL: http://user-service:3001
+      USER_SERVICE_STUB: "false"
+    depends_on:
+      user-service:
+        condition: service_healthy
+    healthcheck: *healthcheck
+
+  order-service:
+    build: ../order-service
+    env_file: ../order-service/.env
+    environment:
+      PORT: "3004"
+      USER_SERVICE_URL: http://user-service:3001
+      MENU_SERVICE_URL: http://menu-service:3002
+      TABLE_SERVICE_URL: http://table-service:3003
+    depends_on:
+      user-service:
+        condition: service_healthy
+      menu-service:
+        condition: service_healthy
+    healthcheck: *healthcheck
